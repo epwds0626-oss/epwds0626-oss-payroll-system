@@ -229,9 +229,8 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
 
-// ── スタッフ一覧 ───────────────────────────────────────────
-const STAFF = [
-];
+// ── スタッフ一覧（Firebaseから動的取得） ─────────────────
+let STAFF = [];
 
 // 休憩パターン
 const BREAK_LABELS = {
@@ -485,8 +484,19 @@ function showToast(msg, isErr=false) {
 }
 
 // ── 初期化 ───────────────────────────────────────────────
-renderNameGrid();
-subscribeToday();
+// スタッフマスタを payroll/employees から読み込み
+db.ref('payroll/employees').on('value', snap => {
+  const val = snap.val();
+  if (val) {
+    const raw = Array.isArray(val) ? val.filter(Boolean) : Object.values(val);
+    STAFF = raw
+      .filter(e => e && e.id && e.name && e.status !== 'inactive' && e.status !== 'leave')
+      .sort((a, b) => (a.order ?? a.id * 10) - (b.order ?? b.id * 10))
+      .map(e => ({ id: e.id, name: e.name, store: e.store || '' }));
+  }
+  renderNameGrid();
+  subscribeToday();
+});
 </script>
 </body>
 </html>
