@@ -283,10 +283,11 @@ function buildWageLedgerHTML(year, month, emps) {
       <td>${sal.koyoHoken>0?sal.koyoHoken.toLocaleString():'—'}</td>
       <td>${sal.incomeTax>0?sal.incomeTax.toLocaleString():'—'}</td>
       <td>${sal.juminzei>0?sal.juminzei.toLocaleString():'—'}</td>
+      <td>${(sal.netAdj||0)!==0?(sal.netAdj||0).toLocaleString():'—'}</td>
       <td><strong>${sal.netPay.toLocaleString()}</strong></td>
     </tr>`).join('');
 
-  const t = { workDays:0, actual:0, ot:0, mid:0, hol:0, base:0, fixP:0, weekP:0, dailyP:0, over60P:0, gross:0, midP:0, holP:0, comm:0, cho:0, kenpo:0, kosei:0, shienkin:0, koyo:0, income:0, jumin:0, net:0 };
+  const t = { workDays:0, actual:0, ot:0, mid:0, hol:0, base:0, fixP:0, weekP:0, dailyP:0, over60P:0, gross:0, midP:0, holP:0, comm:0, cho:0, kenpo:0, kosei:0, shienkin:0, koyo:0, income:0, jumin:0, netAdj:0, net:0 };
   for (const { s, sal, ot } of allData) {
     t.workDays+=s.workDays; t.actual+=s.totalActual; t.ot+=s.monthOT;
     t.mid+=s.monthMidnight; t.hol+=s.monthHoliday;
@@ -296,7 +297,7 @@ function buildWageLedgerHTML(year, month, emps) {
     t.midP+=sal.midnightPay;
     t.holP+=sal.holidayPay; t.comm+=sal.commute; t.cho+=(sal.chouseikin||0);
     t.kenpo+=sal.kenpo; t.kosei+=sal.kosei; t.shienkin+=(sal.shienkin||0);
-    t.koyo+=sal.koyoHoken; t.income+=sal.incomeTax; t.jumin+=sal.juminzei; t.net+=sal.netPay;
+    t.koyo+=sal.koyoHoken; t.income+=sal.incomeTax; t.jumin+=sal.juminzei; t.netAdj+=(sal.netAdj||0); t.net+=sal.netPay;
   }
 
   const checkboxes = emps.map((emp, i) =>
@@ -322,6 +323,7 @@ function buildWageLedgerHTML(year, month, emps) {
     holP: sal.holidayPay, comm: sal.commute, cho: sal.chouseikin||0,
     kenpo: sal.kenpo, kosei: sal.kosei, shienkin: sal.shienkin||0,
     koyo: sal.koyoHoken, income: sal.incomeTax, jumin: sal.juminzei,
+    netAdj: sal.netAdj||0,
     net: sal.netPay,
   }));
 
@@ -380,6 +382,7 @@ function buildWageLedgerHTML(year, month, emps) {
         <th rowspan="2">深夜<br>時間</th><th rowspan="2">休日<br>時間</th>
         <th colspan="10">支給額</th>
         <th colspan="6">控除額</th>
+        <th rowspan="2">差引調整<br>(前月精算)</th>
         <th rowspan="2">差引<br>支給額</th>
       </tr>
       <tr>
@@ -406,6 +409,7 @@ function buildWageLedgerHTML(year, month, emps) {
       <td>${t.shienkin.toLocaleString()}</td>
       <td>${t.koyo.toLocaleString()}</td><td>${t.income.toLocaleString()}</td>
       <td>${t.jumin.toLocaleString()}</td>
+      <td>${t.netAdj?t.netAdj.toLocaleString():'—'}</td>
       <td>${t.net.toLocaleString()}</td>
     </tr></tfoot>
     </table>
@@ -433,6 +437,7 @@ function buildWageLedgerHTML(year, month, emps) {
           <td><strong>\${r.gross.toLocaleString()}</strong></td>
           <td>\${fmt(r.kenpo)}</td><td>\${fmt(r.kosei)}</td><td>\${fmt(r.shienkin)}</td>
           <td>\${fmt(r.koyo)}</td><td>\${fmt(r.income)}</td><td>\${fmt(r.jumin)}</td>
+          <td>\${r.netAdj?r.netAdj.toLocaleString():'—'}</td>
           <td><strong>\${r.net.toLocaleString()}</strong></td>
         </tr>\`).join('');
       // 合計再計算
@@ -474,7 +479,7 @@ function exportWageLedgerCSV(year, month) {
   const header = ['氏名','性別','雇用形態','店舗','出勤日数','実労働時間','時間外労働時間','深夜時間','休日時間',
     '基本給',
     '固定残業時間','固定残業手当','週残業時間','週残業手当','残業時間','残業手当','60h超残業時間','60h超残業手当',
-    '深夜手当','休日手当','交通費','調整金','総支給額','健保','厚年','子育て支援金','雇保','所得税','住民税','差引支給額'];
+    '深夜手当','休日手当','交通費','調整金','総支給額','健保','厚年','子育て支援金','雇保','所得税','住民税','差引調整','差引支給額'];
   const rows = emps.map(emp => {
     const s   = getMonthSummary(emp.store === '両店' ? `${emp.id}_enya` : emp.id, year, month);
     const sal = calcSalaryWithAdjBoth(emp, year, month);
@@ -492,7 +497,7 @@ function exportWageLedgerCSV(year, month) {
       hm(Math.round(ot.dailyH*60)/60), ot.dailyPay,
       hm(Math.round(ot.over60H*60)/60), ot.over60Pay,
       sal.midnightPay, sal.holidayPay, sal.commute, sal.chouseikin||0, sal.grossTotal,
-      sal.kenpo, sal.kosei, sal.shienkin||0, sal.koyoHoken, sal.incomeTax, sal.juminzei, sal.netPay
+      sal.kenpo, sal.kosei, sal.shienkin||0, sal.koyoHoken, sal.incomeTax, sal.juminzei, sal.netAdj||0, sal.netPay
     ];
   });
   const csv = [header, ...rows].map(r => r.join(',')).join('\n');
@@ -817,14 +822,14 @@ function buildWageLedgerRangeHTML(emps, months) {
 
   const sections = emps.map((emp, i) => {
     const rows = months.map(({ y, m }) => _wageLedgerRow(emp, y, m));
-    const t = { wd:0, act:0, ot:0, mid:0, hol:0, base:0, fixP:0, weekP:0, dailyP:0, over60P:0, midP:0, holP:0, comm:0, cho:0, gross:0, kenpo:0, kosei:0, shien:0, koyo:0, income:0, jumin:0, net:0 };
+    const t = { wd:0, act:0, ot:0, mid:0, hol:0, base:0, fixP:0, weekP:0, dailyP:0, over60P:0, midP:0, holP:0, comm:0, cho:0, gross:0, kenpo:0, kosei:0, shien:0, koyo:0, income:0, jumin:0, netAdj:0, net:0 };
     const body = rows.map(({ y, m, s, sal, ot, empM }) => {
       const { startDate, endDate, payDateStr } = getPayPeriod(y, m);
       t.wd+=s.workDays; t.act+=s.totalActual; t.ot+=s.monthOT; t.mid+=s.monthMidnight; t.hol+=s.monthHoliday;
       t.base+=sal.basePay; t.fixP+=ot.fixedPay; t.weekP+=ot.weekPay; t.dailyP+=ot.dailyPay; t.over60P+=ot.over60Pay;
       t.midP+=sal.midnightPay; t.holP+=sal.holidayPay; t.comm+=sal.commute; t.cho+=(sal.chouseikin||0); t.gross+=sal.grossTotal;
       t.kenpo+=sal.kenpo; t.kosei+=sal.kosei; t.shien+=(sal.shienkin||0); t.koyo+=sal.koyoHoken;
-      t.income+=sal.incomeTax; t.jumin+=sal.juminzei; t.net+=sal.netPay;
+      t.income+=sal.incomeTax; t.jumin+=sal.juminzei; t.netAdj+=(sal.netAdj||0); t.net+=sal.netPay;
       return `<tr>
         <td class="tl" style="white-space:nowrap">${y}年${m}月分<div style="font-size:8px;color:#666">${startDate.slice(5).replace('-','/')}〜${endDate.slice(5).replace('-','/')}／支払${payDateStr.slice(5).replace('-','/')}</div></td>
         <td>${empM.type||''}<div style="font-size:8px;color:#666">${empM.payType||''}</div></td>
@@ -836,6 +841,7 @@ function buildWageLedgerRangeHTML(emps, months) {
         <td>${(sal.chouseikin||0)!==0?(sal.chouseikin||0).toLocaleString():'—'}</td>
         <td><strong>${sal.grossTotal.toLocaleString()}</strong></td>
         <td>${f(sal.kenpo)}</td><td>${f(sal.kosei)}</td><td>${f(sal.shienkin)}</td><td>${f(sal.koyoHoken)}</td><td>${f(sal.incomeTax)}</td><td>${f(sal.juminzei)}</td>
+        <td>${(sal.netAdj||0)!==0?(sal.netAdj||0).toLocaleString():'—'}</td>
         <td><strong>${sal.netPay.toLocaleString()}</strong></td>
       </tr>`;
     }).join('');
@@ -850,7 +856,7 @@ function buildWageLedgerRangeHTML(emps, months) {
         <tr>
           <th rowspan="2">賃金計算期間</th><th rowspan="2">雇用<br>形態</th><th rowspan="2">出勤<br>日数</th>
           <th rowspan="2">実労働<br>時間</th><th rowspan="2">時間外<br>労働時間</th><th rowspan="2">深夜<br>時間</th><th rowspan="2">休日<br>時間</th>
-          <th colspan="10">支給額</th><th colspan="6">控除額</th><th rowspan="2">差引<br>支給額</th>
+          <th colspan="10">支給額</th><th colspan="6">控除額</th><th rowspan="2">差引調整<br>(前月精算)</th><th rowspan="2">差引<br>支給額</th>
         </tr>
         <tr>
           <th>基本給</th><th>固定<br>残業</th><th>週残業</th><th>残業</th><th>60h超<br>残業</th><th>深夜</th><th>休日</th><th>交通費</th><th>調整金</th><th>総支給額</th>
@@ -865,6 +871,7 @@ function buildWageLedgerRangeHTML(emps, months) {
         <td>${f(t.midP)}</td><td>${f(t.holP)}</td><td>${t.comm.toLocaleString()}</td><td>${t.cho?t.cho.toLocaleString():'—'}</td>
         <td><strong>${t.gross.toLocaleString()}</strong></td>
         <td>${f(t.kenpo)}</td><td>${f(t.kosei)}</td><td>${f(t.shien)}</td><td>${f(t.koyo)}</td><td>${f(t.income)}</td><td>${f(t.jumin)}</td>
+        <td>${t.netAdj?t.netAdj.toLocaleString():'—'}</td>
         <td><strong>${t.net.toLocaleString()}</strong></td>
       </tr></tfoot></table>
       <div style="margin-top:10px;display:flex;justify-content:space-between;font-size:10px">
@@ -914,7 +921,7 @@ function exportWageLedgerRangeCSV() {
   _loadAdjForMonths(inp.months).then(() => {
     const header = ['氏名','性別','店舗','年月','賃金計算期間','支払日','雇用形態','給与形態','出勤日数','実労働時間','時間外労働時間','深夜時間','休日時間',
       '基本給','固定残業時間','固定残業手当','週残業時間','週残業手当','残業時間','残業手当','60h超残業時間','60h超残業手当',
-      '深夜手当','休日手当','交通費','調整金','総支給額','健保','厚年','子育て支援金','雇保','所得税','住民税','差引支給額'];
+      '深夜手当','休日手当','交通費','調整金','総支給額','健保','厚年','子育て支援金','雇保','所得税','住民税','差引調整','差引支給額'];
     const rows = [];
     for (const emp of inp.emps) {
       for (const { y, m } of inp.months) {
@@ -926,7 +933,7 @@ function exportWageLedgerRangeCSV() {
           s.workDays, _hmv(s.totalActual), _hmv(s.monthOT), _hmv(s.monthMidnight), _hmv(s.monthHoliday),
           sal.basePay, _hmv(ot.fixedH), ot.fixedPay, _hmv(ot.weekH), ot.weekPay, _hmv(ot.dailyH), ot.dailyPay, _hmv(ot.over60H), ot.over60Pay,
           sal.midnightPay, sal.holidayPay, sal.commute, sal.chouseikin||0, sal.grossTotal,
-          sal.kenpo, sal.kosei, sal.shienkin||0, sal.koyoHoken, sal.incomeTax, sal.juminzei, sal.netPay]);
+          sal.kenpo, sal.kosei, sal.shienkin||0, sal.koyoHoken, sal.incomeTax, sal.juminzei, sal.netAdj||0, sal.netPay]);
       }
     }
     const csv = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
