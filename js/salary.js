@@ -613,6 +613,7 @@ function openEmpAdjDialog(empId, year, month) {
         return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
           <label style="flex:1;font-size:12.5px;color:${isAdj?'#d97706':'#374151'};font-weight:${isAdj?700:400}">${item.label}${isAdj?' ✎':''}</label>
           <input type="number" id="adjDlg_${item.key}" value="${item.val}"
+            data-orig="${item.val}" data-adj="${isAdj?1:0}"
             style="width:110px;border:1.5px solid ${isAdj?'#f59e0b':'#d1d5db'};border-radius:6px;padding:5px 8px;font-size:13px;text-align:right;box-sizing:border-box"
             onfocus="this.select()">
           <button onclick="resetSingleField('${empId}',${year},${month},'${item.key}')"
@@ -654,15 +655,25 @@ function openEmpAdjDialog(empId, year, month) {
 }
 
 function saveAllEmpAdj(empId, year, month) {
-  const fields = ['basePay','otPay','midnightPay','holidayLegalPay','commute',
+  // 【修正 R8.11.27】従来は変更していない項目も含めて全項目を手動調整として保存していた。
+  //   そのため所得税・雇用保険料まで「手入力済み」になり、支給を直しても税・雇保が
+  //   再計算されなかった。また調整金（chouseikin）が保存対象から漏れていた。
+  //   → 保存するのは「既に手動調整済みの項目」か「開いた時の値から変更した項目」だけにする。
+  const fields = ['basePay','otPay','midnightPay','holidayLegalPay','commute','chouseikin',
                   'kenpo','kosei','shienkin','koyoHoken','incomeTax','juminzei'];
   fields.forEach(key => {
     const el = document.getElementById(`adjDlg_${key}`);
     if (!el) return;
     const val = parseInt(el.value) || 0;
-    setAdj(year, month, empId, key, val);
+    const orig = parseInt(el.dataset.orig) || 0;
+    const wasAdj = el.dataset.adj === '1';
+    if (wasAdj || val !== orig) setAdj(year, month, empId, key, val);
   });
   document.getElementById('adjModal').remove();
+  // setAdj はメモリを先に書き換えるため、Firebase購読側では「変化なし」と判定され
+  // 再描画されない。saveAdjModal と同様にここで再描画する。
+  if (currentPage === 'salary') renderPage('salary');
+  else setTimeout(() => renderPayslipDetail(year, month), 100);
 }
 
 function resetSingleField(empId, year, month, field) {
