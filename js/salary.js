@@ -23,9 +23,10 @@ function renderSalary(year, month) {
     acc.income   += sal.incomeTax;
     acc.jumin    += sal.juminzei;
     acc.deduct   += sal.totalDeduction;
+    acc.netAdj   += sal.netAdj || 0;
     acc.net      += sal.netPay;
     return acc;
-  }, { gross:0,base:0,otPay:0,midnight:0,holiday:0,commute:0,chousei:0,kenpo:0,kosei:0,shienkin:0,koyo:0,income:0,jumin:0,deduct:0,net:0 });
+  }, { gross:0,base:0,otPay:0,midnight:0,holiday:0,commute:0,chousei:0,kenpo:0,kosei:0,shienkin:0,koyo:0,income:0,jumin:0,deduct:0,netAdj:0,net:0 });
 
   // 残業手当の60h超（150%）部分の合計（フッター表示用）
   // 手動調整済みスタッフは分割せず〜60h列に合計表示するため加算しない
@@ -83,6 +84,7 @@ function renderSalary(year, month) {
           <th>深夜</th><th class="col-hide">法定休日<br>35%</th><th class="col-hide">法定外休日<br>(週OT分)</th><th>交通費</th><th>調整金</th>
           <th>健保</th><th>厚年</th><th>子育<br>支援金</th>
           <th>雇保</th><th>所得税</th><th>住民税</th>
+          <th>差引<br>調整</th>
           <th>差引<br>振込額</th>
         </tr>
       </thead>
@@ -104,6 +106,7 @@ function renderSalary(year, month) {
         ${adjCell(adjId,year,month,'koyoHoken',sal.koyoHoken)}
         ${adjCell(adjId,year,month,'incomeTax',sal.incomeTax)}
         ${adjCell(adjId,year,month,'juminzei',sal.juminzei)}
+        ${adjCell(adjId,year,month,'netAdj',sal.netAdj||0)}
         <td><strong>¥${sal.netPay.toLocaleString()}</strong></td>
       </tr>`;}).join('')}
       </tbody>
@@ -123,6 +126,7 @@ function renderSalary(year, month) {
         <td>¥${totals.koyo.toLocaleString()}</td>
         <td>¥${totals.income.toLocaleString()}</td>
         <td>¥${totals.jumin.toLocaleString()}</td>
+        <td>${totals.netAdj ? (totals.netAdj < 0 ? `<span style="color:#dc2626">-¥${Math.abs(totals.netAdj).toLocaleString()}</span>` : `¥${totals.netAdj.toLocaleString()}`) : '—'}</td>
         <td><strong>¥${totals.net.toLocaleString()}</strong></td>
       </tr></tfoot>
     </table></div>
@@ -131,10 +135,10 @@ function renderSalary(year, month) {
 }
 
 function exportSalaryCSV(year, month) {
-  const header = ['氏名','雇用区分','基本給/時給計','残業手当','深夜手当','休日手当','交通費','調整金','今月差額','支給合計','健保','厚年','子育支援金','雇保','所得税','住民税','控除合計','振込額'];
+  const header = ['氏名','雇用区分','基本給/時給計','残業手当','深夜手当','休日手当','交通費','調整金','今月差額','支給合計','健保','厚年','子育支援金','雇保','所得税','住民税','控除合計','差引調整','振込額'];
   const rows = activeEmployees().map(emp => {
     const s = calcSalaryWithAdjBoth(emp, year, month);
-    return [emp.name, emp.type, s.basePay, s.otPay, s.midnightPay, s.holidayPay, s.commute, s.chouseikin||0, s.targetShortfall||0, s.grossTotal, s.kenpo, s.kosei, s.shienkin||0, s.koyoHoken, s.incomeTax, s.juminzei, s.totalDeduction, s.netPay];
+    return [emp.name, emp.type, s.basePay, s.otPay, s.midnightPay, s.holidayPay, s.commute, s.chouseikin||0, s.targetShortfall||0, s.grossTotal, s.kenpo, s.kosei, s.shienkin||0, s.koyoHoken, s.incomeTax, s.juminzei, s.totalDeduction, s.netAdj||0, s.netPay];
   });
   const csv = [header,...rows].map(r=>r.join(',')).join('\n');
   dlFile(`給与計算_${year}年${month}月.csv`, csv, 'text/csv');
@@ -232,6 +236,9 @@ function payslipHTML(emp, sal, year, month) {
         </div>
         ${sal.chutaikyoAmount>0?`<div style="margin-top:8px;padding:6px 8px;background:#f0fdf4;border-radius:6px;font-size:11.5px;color:#166534;display:flex;justify-content:space-between"><span>（参考）中退共掛金 全額会社負担</span><span>¥${sal.chutaikyoAmount.toLocaleString()}</span></div>`:''}
       </div>
+    </div>
+    <div style="margin-top:10px;padding:4px 8px;border:1px dashed #cbd5e1;border-radius:6px;font-size:12.5px">
+      ${adjRow(emp.id,year,month,'netAdj','差引調整（前月精算・税金に影響しません）',sal.netAdj||0)}
     </div>
     <div style="background:var(--primary);color:#fff;padding:10px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:15px;font-weight:700">
       <span>差引振込額</span><span>¥${sal.netPay.toLocaleString()}</span>
@@ -449,7 +456,8 @@ function payslipHTMLBoth(emp, salE, salM, year, month) {
   const juminzei           = salE.juminzei;
   const chutaikyoAmount    = salE.chutaikyoAmount || 0;
   const totalDeduction     = salE.totalDeduction;
-  const netPay             = grossTotal - totalDeduction;
+  const netAdj             = salE.netAdj || 0; // 差引調整（前月精算）
+  const netPay             = grossTotal - totalDeduction + netAdj;
 
   // 勤怠：_enya側が両店合算済み（日数もマージ済みリストでカウント済み）
   const totalActual        = salE.totalActual;   // 両店合算
@@ -498,6 +506,9 @@ function payslipHTMLBoth(emp, salE, salM, year, month) {
         </div>
         ${chutaikyoAmount>0?`<div style="margin-top:8px;padding:6px 8px;background:#f0fdf4;border-radius:6px;font-size:11.5px;color:#166534;display:flex;justify-content:space-between"><span>（参考）中退共掛金 全額会社負担</span><span>¥${chutaikyoAmount.toLocaleString()}</span></div>`:''}
       </div>
+    </div>
+    <div style="margin-top:10px;padding:4px 8px;border:1px dashed #cbd5e1;border-radius:6px;font-size:12.5px">
+      ${adjRow(`${emp.id}_enya`,year,month,'netAdj','差引調整（前月精算・税金に影響しません）',netAdj)}
     </div>
     <div style="background:var(--primary);color:#fff;padding:10px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:15px;font-weight:700">
       <span>差引振込額</span><span>¥${netPay.toLocaleString()}</span>
@@ -603,11 +614,14 @@ function openEmpAdjDialog(empId, year, month) {
       { key: 'incomeTax',        label: '所得税',              val: sal.incomeTax },
       { key: 'juminzei',         label: '住民税',              val: sal.juminzei },
     ]},
+    { section: '差引調整（税金に影響しません）', items: [
+      { key: 'netAdj',           label: '前月精算（＋追加／−回収）', val: sal.netAdj || 0 },
+    ]},
   ];
 
   const sectionsHTML = fields.map(sec => `
     <div style="margin-bottom:16px">
-      <div style="font-size:11px;font-weight:700;color:#fff;background:${sec.section==='支給'?'#1a3a5c':'#2c3e50'};padding:4px 10px;border-radius:4px;margin-bottom:8px;letter-spacing:.05em">${sec.section}</div>
+      <div style="font-size:11px;font-weight:700;color:#fff;background:${sec.section==='支給'?'#1a3a5c':sec.section==='控除'?'#2c3e50':'#7c3aed'};padding:4px 10px;border-radius:4px;margin-bottom:8px;letter-spacing:.05em">${sec.section}</div>
       ${sec.items.map(item => {
         const isAdj = adj[item.key] !== undefined;
         return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
@@ -660,7 +674,7 @@ function saveAllEmpAdj(empId, year, month) {
   //   再計算されなかった。また調整金（chouseikin）が保存対象から漏れていた。
   //   → 保存するのは「既に手動調整済みの項目」か「開いた時の値から変更した項目」だけにする。
   const fields = ['basePay','otPay','midnightPay','holidayLegalPay','commute','chouseikin',
-                  'kenpo','kosei','shienkin','koyoHoken','incomeTax','juminzei'];
+                  'kenpo','kosei','shienkin','koyoHoken','incomeTax','juminzei','netAdj'];
   fields.forEach(key => {
     const el = document.getElementById(`adjDlg_${key}`);
     if (!el) return;
