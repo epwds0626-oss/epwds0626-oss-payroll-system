@@ -532,6 +532,7 @@ function calcSalaryWithAdj(emp, year, month) {
   emp = resolveEmpForMonth(emp, year, month); // 【追加 R8.10.9】扶養・税区分なども当月のマスタ内容
   const sal = calcSalary(emp, year, month);
   const adj = getAdj(year, month, emp.id);
+  sal.netAdj = 0;
   if (!adj || Object.keys(adj).length === 0) return sal;
 
   // 各項目に調整値を上書き
@@ -574,7 +575,12 @@ function calcSalaryWithAdj(emp, year, month) {
 
   sal.totalDeduction = sal.kenpo + sal.kosei + sal.shienkin + sal.koyoHoken
     + sal.incomeTax + sal.juminzei;
-  sal.netPay = Math.round(sal.grossTotal - sal.totalDeduction);
+
+  // 【追加 R8.11.27】差引調整（前月精算）。前月の支給しすぎ・不足を手取りで精算する。
+  //   支給合計・控除合計の外で差引支給額に直接加減するため、社会保険料・雇用保険料・
+  //   所得税には一切影響しない（課税の調整金 chouseikin とは別項目）。プラス＝追加支給、マイナス＝回収。
+  sal.netAdj = Number(adj.netAdj) || 0;
+  sal.netPay = Math.round(sal.grossTotal - sal.totalDeduction + sal.netAdj);
 
   // 【追加 R8.8】手動調整後の値で「今月分の差額」を再計算して表示を一致させる。
   //   （calcSettlementPay も同じ調整後ロジックで差額を積むため、表示と精算が整合する）
