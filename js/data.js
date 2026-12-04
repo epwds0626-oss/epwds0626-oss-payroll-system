@@ -495,6 +495,7 @@ const FB = {
   employees:  () => db.ref('payroll/employees'),
   attendance: () => db.ref('payroll/attendance'),
   timecard:   () => db.ref('timecard'), // 打刻キオスクのライブデータ
+  makanaiDuty: () => db.ref('payroll/makanaiDuty'), // 賄い担当のローテーション設定
   paidLeave:  () => db.ref('payroll/paidLeave'),
   article36:  () => db.ref('payroll/article36'),
   salaryAdj:  (ym) => db.ref(`payroll/salaryAdj/${ym}`),
@@ -815,6 +816,12 @@ function initFirebaseData() {
     }
   });
 
+  // 【追加 R8.12.5】賄い担当ローテーション設定（臨時休業日の追加など）
+  FB.makanaiDuty().on('value', snap => {
+    makanaiDutyCfg = { ...MAKANAI_DUTY_DEFAULT, ...(snap.val() || {}) };
+    if (_fbLoaded && currentPage === 'timecard_manage') renderPage('timecard_manage');
+  });
+
   FB.paidLeave().on('value', snap => {
     paidLeave = snap.val() || {};
     if (!_fbLoaded) onLoad(); else if (currentPage === 'paid_leave') refreshCurrentPageData();
@@ -1104,6 +1111,78 @@ function recomputeRec(rec, dateStr) {
   const midnightOT  = Math.min(midnight, dailyOT);
   const out = { ...rec, actual, midnight, dailyOT, midnightOT };
   return fix ? applyHolidayHours(out) : out;
+}
+
+// ============================================================
+// 【追加 R8.12.5】賄いの有無
+// 打刻キオスクが timecard/{支給月}/{empKey}/{日付}/makanai に true/false を保存する。
+// 未記録は undefined（集計では「なし」扱い）。給与控除には使わず記録・集計のみ。
+// 両店スタッフは _enya/_marco キーで別々に記録される。
+// ============================================================
+function makanaiPayYM(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  let yy = y, mm = d >= 21 ? m + 1 : m;
+  if (mm > 12) { mm = 1; yy++; }
+  return `${yy}-${String(mm).padStart(2, '0')}`;
+}
+// 戻り値: true（あり）/ false（なし）/ undefined（未記録）
+function getMakanai(empId, dateStr) {
+  const mon = timecardLive[makanaiPayYM(dateStr)] || {};
+  const rec = (mon[empId] || mon[String(empId)] || {})[dateStr];
+  if (!rec || typeof rec.makanai !== 'boolean') return undefined;
+  return rec.makanai;
+}
+// 管理画面からの修正。打刻データと同じ場所に書く（出退勤の値には触れない）
+function setMakanaiAdmin(empId, dateStr, val) {
+  const ym = makanaiPayYM(dateStr);
+  const ref = db.ref(`timecard/${ym}/${empId}/${dateStr}`);
+  if (val === undefined || val === null) {
+    return ref.update({ makanai: null, makanaiTs: null, makanaiBy: null });
+  }
+  return ref.update({ makanai: !!val, makanaiTs: Date.now(), makanaiBy: 'admin' });
+}
+
+// ============================================================
+// 【追加 R8.12.5】賄い担当ローテーション（本店のみ）
+// 青木(1)→小沼(3)→勘田(10) を1日ごとに順番に回す。店休日（毎週木曜＋臨時休業日）は数えない。
+// 起点：2026-12-05 = 青木。設定は Firebase payroll/makanaiDuty（未設定なら下の既定値）。
+// 打刻キオスク（timecard/index.html）にも同じ計算があるので、変更時は両方を直すこと。
+// ============================================================
+const MAKANAI_DUTY_DEFAULT = {
+  members:     [1, 3, 10],      // 順番（従業員id）
+  anchorDate:  '2026-12-05',    // この日が members[0] の担当
+  closedDows:  [4],             // 毎週の店休日 0=日…4=木
+  closedDates: {},              // 臨時休業日 { 'YYYY-MM-DD': true }
+};
+let makanaiDutyCfg = { ...MAKANAI_DUTY_DEFAULT };
+
+function isHontenClosed(dateStr, cfg = makanaiDutyCfg) {
+  const dow = new Date(dateStr + 'T00:00:00').getDay();
+  return (cfg.closedDows || []).includes(dow) || !!(cfg.closedDates || {})[dateStr];
+}
+// 戻り値: 担当の従業員id／店休日は null
+function getMakanaiDutyId(dateStr, cfg = makanaiDutyCfg) {
+  const members = cfg.members || [];
+  if (!members.length || isHontenClosed(dateStr, cfg)) return null;
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const a = new Date(cfg.anchorDate + 'T00:00:00');
+  const t = new Date(dateStr + 'T00:00:00');
+  const step = t >= a ? 1 : -1;
+  let n = 0; // 起点から数えた営業日の数（起点の日＝0）
+  for (const d = new Date(a); ymd(d) !== dateStr; d.setDate(d.getDate() + step)) {
+    const next = new Date(d); next.setDate(next.getDate() + step);
+    if (!isHontenClosed(ymd(next), cfg)) n += step;
+  }
+  return members[((n % members.length) + members.length) % members.length];
+}
+function getMakanaiDutyName(dateStr) {
+  const id = getMakanaiDutyId(dateStr);
+  if (id === null) return '';
+  const emp = (employees || []).find(e => String(e.id) === String(id));
+  return emp ? emp.name : `id${id}`;
+}
+function setHontenClosedDate(dateStr, closed) {
+  return FB.makanaiDuty().child('closedDates').child(dateStr).set(closed ? true : null);
 }
 
 function getExtendedDailyList(empId, year, month, noMerge) {
