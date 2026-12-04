@@ -53,8 +53,9 @@ function renderTimecardManage(year, month) {
     .filter(emp => _tcmStore === '全店' || tcmRowStore(emp) === _tcmStore)
     .map(emp => {
       const map = tcmEmpMap(emp.id, year, month);
-      let days = 0, actual = 0, ot = 0, midnight = 0, miss = 0, paid = 0;
+      let days = 0, actual = 0, ot = 0, midnight = 0, miss = 0, paid = 0, mk = 0;
       for (const d of dates) {
+        if (getMakanai(emp.id, d) === true) mk++;
         const r = map[d];
         if (!r) continue;
         if ((r.actual || 0) > 0 || r.punchIn || r.punchOut) days++;
@@ -64,7 +65,7 @@ function renderTimecardManage(year, month) {
         if (r.paidLeave) paid++;
         if (tcmIsMiss(r)) miss++;
       }
-      return { emp, map, days, actual, ot, midnight, miss, paid };
+      return { emp, map, days, actual, ot, midnight, miss, paid, mk };
     })
     .filter(row => row.days > 0 || row.paid > 0 || !_tcmMissOnly) // 全員表示が基本
     ;
@@ -75,6 +76,7 @@ function renderTimecardManage(year, month) {
   const sumActual = rows.reduce((s, r) => s + r.actual, 0);
   const sumOT     = rows.reduce((s, r) => s + r.ot, 0);
   const sumMiss   = rows.reduce((s, r) => s + r.miss, 0);
+  const sumMk     = rows.reduce((s, r) => s + r.mk, 0);
 
   // 日別出勤人数（フッター用）
   const headcount = {};
@@ -102,12 +104,13 @@ function renderTimecardManage(year, month) {
   }).join('');
 
   // ---- 本体行 ----
-  const bodyRows = rows.map(({ emp, map, days, actual, ot, midnight, miss }) => {
+  const bodyRows = rows.map(({ emp, map, days, actual, ot, midnight, miss, mk }) => {
     const cells = dates.map(d => {
       const rec = map[d];
       const dt  = new Date(d);
       const dow = dt.getDay();
       const isToday = d === todayStr;
+      const mkMark = getMakanai(emp.id, d) === true ? '<span title="賄いあり" style="font-size:10px">🍚</span>' : '';
       const holBg = dow === PAY_CONFIG.legalHolidayDow ? '#fff7f7' : dow === PAY_CONFIG.nonLegalHolidayDow ? '#fffaf3' : '';
       const bg = isToday ? '#fffbe6' : holBg;
       const click = `onclick="tcmOpenEditor('${emp.id}','${d}',${year},${month})" style="cursor:pointer;background:${bg};padding:3px 4px;vertical-align:top" title="クリックして打刻編集"`;
@@ -130,12 +133,12 @@ function renderTimecardManage(year, month) {
       if (_tcmMode === 'compact') {
         return `<td ${click} style="cursor:pointer;background:${bg};padding:3px 4px;text-align:center">
           <span style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}</span>
-          ${(rec.dailyOT||0)>0?'<span style="color:#c0392b;font-size:9px">残</span>':''}${(rec.midnight||0)>0?'<span style="color:#8e44ad;font-size:9px">深</span>':''}</td>`;
+          ${(rec.dailyOT||0)>0?'<span style="color:#c0392b;font-size:9px">残</span>':''}${(rec.midnight||0)>0?'<span style="color:#8e44ad;font-size:9px">深</span>':''}${mkMark}</td>`;
       }
       return `<td ${click}>
         <div style="font-size:10px;color:#374151;white-space:nowrap">${rec.punchIn||'--'}–${rec.punchOut||'--'}</div>
         ${brMins?`<div style="font-size:9px;color:#9ca3af">休${Math.round(brMins)}m</div>`:''}
-        <div style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}</div>
+        <div style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}${mkMark}</div>
         ${(rec.dailyOT||0)>0?`<div style="font-size:9px;color:#c0392b;font-weight:700">残 ${hm(rec.dailyOT)}</div>`:''}
         ${(rec.midnight||0)>0?`<div style="font-size:9px;color:#8e44ad;font-weight:700">深 ${hm(rec.midnight)}</div>`:''}
       </td>`;
@@ -149,11 +152,22 @@ function renderTimecardManage(year, month) {
       <td style="text-align:center;font-weight:700;color:#1a5fa0">${hm(actual)}</td>
       <td style="text-align:center;color:#c0392b;font-weight:700">${ot>0?hm(ot):'—'}</td>
       <td style="text-align:center;color:#8e44ad;font-weight:700">${midnight>0?hm(midnight):'—'}</td>
+      <td style="text-align:center;color:#b7791f;font-weight:700">${mk>0?mk+'回':'—'}</td>
     </tr>`;
   }).join('');
 
   // ---- フッター（日別出勤人数） ----
   const footCells = dates.map(d => `<td style="text-align:center;font-weight:700">${headcount[d]||'—'}</td>`).join('');
+
+  // ---- 賄い担当（本店）行：クリックで臨時休業日の登録/解除 ----
+  const dutyCells = dates.map(d => {
+    const closedWeekly = (makanaiDutyCfg.closedDows || []).includes(new Date(d + 'T00:00:00').getDay());
+    const closedTemp   = !!(makanaiDutyCfg.closedDates || {})[d];
+    if (closedWeekly) return `<td style="text-align:center;color:#9ca3af;font-size:10px">店休</td>`;
+    if (closedTemp) return `<td onclick="tcmToggleClosed('${d}')" title="クリックで臨時休業を解除" style="text-align:center;cursor:pointer;color:#c0392b;font-size:10px;font-weight:700">臨休</td>`;
+    const nm = (getMakanaiDutyName(d) || '').split(/[\s　]/)[0];
+    return `<td onclick="tcmToggleClosed('${d}')" title="クリックで臨時休業日にする" style="text-align:center;cursor:pointer;color:#b7791f;font-weight:700">${nm || '—'}</td>`;
+  }).join('');
 
   return `
   <div class="section-header">
@@ -170,7 +184,7 @@ function renderTimecardManage(year, month) {
   <div class="alert alert-info" style="margin-bottom:12px">
     <span>📅</span>
     <div><strong>対象期間：</strong>${getPayPeriod(year,month).startDate.replace(/-/g,'/')} 〜 ${getPayPeriod(year,month).endDate.replace(/-/g,'/')}　
-    セルをクリックすると打刻の修正ができます（🔴木＝法定休日 / 🟠水＝法定外休日 / 黄色＝本日）</div>
+    セルをクリックすると打刻・賄いの修正ができます。最下段「🍳 賄い担当」をクリックすると本店の臨時休業日を登録/解除できます（🍚＝賄いあり / 🔴木＝法定休日 / 🟠水＝法定外休日 / 黄色＝本日）</div>
   </div>
 
   <div class="stat-grid">
@@ -178,6 +192,7 @@ function renderTimecardManage(year, month) {
     <div class="stat-box"><div class="stat-val">${hm(sumActual)}</div><div class="stat-label">総実働時間</div></div>
     <div class="stat-box warn"><div class="stat-val">${hm(sumOT)}</div><div class="stat-label">総残業時間（日8h超）</div></div>
     <div class="stat-box ${sumMiss>0?'danger':'success'}"><div class="stat-val">${sumMiss}</div><div class="stat-label">打刻漏れ件数</div></div>
+    <div class="stat-box"><div class="stat-val">${sumMk}</div><div class="stat-label">🍚 賄い 延べ回数</div></div>
   </div>
 
   <div class="card">
@@ -197,12 +212,19 @@ function renderTimecardManage(year, month) {
           ${headCells}
           <th style="min-width:44px">出勤<br>日数</th><th style="min-width:56px">実働<br>合計</th>
           <th style="min-width:52px">残業<br>合計</th><th style="min-width:52px">深夜<br>合計</th>
+          <th style="min-width:44px">賄い<br>回数</th>
         </tr></thead>
-        <tbody>${bodyRows || `<tr><td colspan="${dates.length+5}" style="text-align:center;padding:24px;color:#9ca3af">該当データがありません</td></tr>`}</tbody>
+        <tbody>${bodyRows || `<tr><td colspan="${dates.length+6}" style="text-align:center;padding:24px;color:#9ca3af">該当データがありません</td></tr>`}</tbody>
         <tfoot><tr>
           <td class="tcm-sticky" style="font-weight:700">出勤人数</td>
           ${footCells}
           <td colspan="4"></td>
+          <td style="text-align:center;font-weight:700;color:#b7791f">${sumMk||'—'}</td>
+        </tr>
+        <tr>
+          <td class="tcm-sticky" style="font-weight:700;color:#b7791f" title="本店の賄い担当（青木→小沼→勘田、店休日は数えない）">🍳 賄い担当</td>
+          ${dutyCells}
+          <td colspan="5" style="font-size:10px;color:#6b7280">本店</td>
         </tr></tfoot>
       </table>
     </div>
@@ -219,15 +241,17 @@ function tcmOpenEditor(empId, dateStr, year, month) {
 // マトリクスをCSV出力（1行＝スタッフ×日）
 function exportTimecardManageCSV(year, month) {
   const dates  = tcmDates(year, month);
-  const header = ['氏名','店舗','日付','曜日','出勤','休憩1入','休憩1戻','休憩2入','休憩2戻','休憩3入','休憩3戻','退勤','休憩計(分)','実働(h)','残業(h)','深夜(h)','有給','欠勤','打刻漏れ'];
+  const header = ['氏名','店舗','日付','曜日','出勤','休憩1入','休憩1戻','休憩2入','休憩2戻','休憩3入','休憩3戻','退勤','休憩計(分)','実働(h)','残業(h)','深夜(h)','有給','欠勤','打刻漏れ','賄い'];
   const rowsCsv = [];
   const r2 = v => Math.round((v || 0) * 100) / 100;
   for (const emp of activeEmployeesExpanded()) {
     if (_tcmStore !== '全店' && tcmRowStore(emp) !== _tcmStore) continue;
     const map = tcmEmpMap(emp.id, year, month);
     for (const d of dates) {
-      const r = map[d];
-      if (!r) continue;
+      const r  = map[d];
+      const mk = getMakanai(emp.id, d);
+      if (!r && mk === undefined) continue;
+      if (!r) { rowsCsv.push([emp.name, tcmRowStore(emp), d.replace(/-/g,'/'), DOW_NAMES[new Date(d).getDay()], '', '','','','','','', '', 0, 0, 0, 0, 0, 0, '', mkCsv(mk)]); continue; }
       const brs = (r.breaks || []).filter(b => b.start || b.end);
       while (brs.length < 3) brs.push({});
       const brMins = r.breakMins || (r.breaks || []).reduce((s, b) => s + (b.minutes || 0), 0);
@@ -239,7 +263,7 @@ function exportTimecardManageCSV(year, month) {
         brs[2].start || '', brs[2].end || '',
         r.punchOut || '', Math.round(brMins) || 0,
         r2(r.actual), r2(r.dailyOT), r2(r.midnight),
-        r.paidLeave ? 1 : 0, r.absent ? 1 : 0, tcmIsMiss(r) ? '⚠' : ''
+        r.paidLeave ? 1 : 0, r.absent ? 1 : 0, tcmIsMiss(r) ? '⚠' : '', mkCsv(mk)
       ]);
     }
   }
@@ -263,7 +287,7 @@ function tcmOpenDetail(empId, year, month) {
   const todayStr = new Date().toISOString().slice(0, 10);
   const { startDate, endDate } = getPayPeriod(year, month);
 
-  let tDays = 0, tActual = 0, tOT = 0, tMid = 0, tBreak = 0, tMiss = 0;
+  let tDays = 0, tActual = 0, tOT = 0, tMid = 0, tBreak = 0, tMiss = 0, tMk = 0;
 
   const rowsHtml = dates.map(d => {
     const dt  = new Date(d);
@@ -273,6 +297,9 @@ function tcmOpenDetail(empId, year, month) {
     const isNonLegal = dow === PAY_CONFIG.nonLegalHolidayDow;
     const isToday    = d === todayStr;
     const rec = map[d];
+    const mkv = getMakanai(empId, d);
+    if (mkv === true) tMk++;
+    const mkCell = `<td style="text-align:center">${mkv === true ? '🍚' : mkv === false ? '<span style="color:#9ca3af;font-size:11px">なし</span>' : '<span style="color:#d5dbe3">—</span>'}</td>`;
     const dowColor = isLegal || dow===0 ? '#c0392b' : isNonLegal ? '#d35400' : dow===6 ? '#2980b9' : '#374151';
     const bg = isToday ? '#fffbe6' : isLegal ? '#fff5f5' : isNonLegal ? '#fffaf2' : '';
     const click = `onclick="tcmOpenEditor('${empId}','${d}',${year},${month})" style="cursor:pointer;background:${bg}"`;
@@ -280,13 +307,13 @@ function tcmOpenDetail(empId, year, month) {
       <td style="text-align:center;font-weight:700;color:${dowColor}">${DOW_NAMES[dow]}${isLegal?'🔴':isNonLegal?'🟠':''}</td>`;
 
     if (!rec || (!rec.punchIn && !rec.punchOut && !(rec.actual>0) && !rec.paidLeave && !rec.absent)) {
-      return `<tr ${click} title="クリックして打刻を入力">${dateCell}<td colspan="8" style="color:#d5dbe3;text-align:center">—</td></tr>`;
+      return `<tr ${click} title="クリックして打刻を入力">${dateCell}<td colspan="8" style="color:#d5dbe3;text-align:center">—</td>${mkCell}</tr>`;
     }
     if (rec.paidLeave) {
-      return `<tr ${click}>${dateCell}<td colspan="8" style="text-align:center"><span style="background:#e8f8ee;color:#1e8e4e;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700">有給休暇</span></td></tr>`;
+      return `<tr ${click}>${dateCell}<td colspan="8" style="text-align:center"><span style="background:#e8f8ee;color:#1e8e4e;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700">有給休暇</span></td>${mkCell}</tr>`;
     }
     if (rec.absent) {
-      return `<tr ${click}>${dateCell}<td colspan="8" style="text-align:center"><span style="background:#f3f4f6;color:#6b7280;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700">欠勤</span></td></tr>`;
+      return `<tr ${click}>${dateCell}<td colspan="8" style="text-align:center"><span style="background:#f3f4f6;color:#6b7280;border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700">欠勤</span></td>${mkCell}</tr>`;
     }
 
     const miss = tcmIsMiss(rec);
@@ -314,6 +341,7 @@ function tcmOpenDetail(empId, year, month) {
       ${num(rec.actual, '#1a5fa0')}
       ${num(rec.dailyOT, '#c0392b')}
       ${num(rec.midnight, '#8e44ad')}
+      ${mkCell}
     </tr>`;
   }).join('');
 
@@ -351,6 +379,7 @@ function tcmOpenDetail(empId, year, month) {
         ${chip('残業（8h超）', tOT>0?hm(tOT):'—', '#c0392b')}
         ${chip('深夜（22時〜）', tMid>0?hm(tMid):'—', '#8e44ad')}
         ${chip('打刻漏れ', tMiss, tMiss>0?'#c0392b':'#1e8e4e')}
+        ${chip('🍚 賄い', tMk + '回', '#b7791f')}
       </div>
       <div style="overflow:auto;padding:0 8px 8px">
         <table style="width:100%;border-collapse:collapse;font-size:12px">
@@ -361,6 +390,7 @@ function tcmOpenDetail(empId, year, month) {
               <th style="padding:7px 6px">休憩計</th><th style="padding:7px 6px">実働</th>
               <th style="padding:7px 6px;color:#c0392b">残業<br><span style="font-weight:400;font-size:9px">8h超</span></th>
               <th style="padding:7px 6px;color:#8e44ad">深夜<br><span style="font-weight:400;font-size:9px">22時〜</span></th>
+              <th style="padding:7px 6px;color:#b7791f">賄い</th>
             </tr>
           </thead>
           <tbody style="line-height:1.5">${rowsHtml}</tbody>
@@ -371,6 +401,7 @@ function tcmOpenDetail(empId, year, month) {
             <td style="text-align:center;color:#1a5fa0">${hm(tActual)}</td>
             <td style="text-align:center;color:#c0392b">${tOT>0?hm(tOT):'—'}</td>
             <td style="text-align:center;color:#8e44ad">${tMid>0?hm(tMid):'—'}</td>
+            <td style="text-align:center;color:#b7791f">${tMk}回</td>
           </tr></tfoot>
         </table>
       </div>
@@ -388,13 +419,15 @@ function tcmOpenDetail(empId, year, month) {
 function exportTcmDetailCSV(empId, year, month) {
   const emp = activeEmployeesExpanded().find(e => String(e.id) === String(empId));
   if (!emp) return;
-  const header = ['日付','曜日','出勤','休憩1入','休憩1戻','休憩2入','休憩2戻','休憩3入','休憩3戻','退勤','休憩計(分)','実働(h)','残業(h)','深夜(h)','有給','欠勤'];
+  const header = ['日付','曜日','出勤','休憩1入','休憩1戻','休憩2入','休憩2戻','休憩3入','休憩3戻','退勤','休憩計(分)','実働(h)','残業(h)','深夜(h)','有給','欠勤','賄い'];
   const map = tcmEmpMap(empId, year, month);
   const rows = [];
   const r2 = v => Math.round((v || 0) * 100) / 100;
   for (const d of tcmDates(year, month)) {
-    const r = map[d];
-    if (!r) continue;
+    const r  = map[d];
+    const mk = getMakanai(empId, d);
+    if (!r && mk === undefined) continue;
+    if (!r) { rows.push([d.replace(/-/g,'/'), DOW_NAMES[new Date(d).getDay()], '', '','','','','','', '', 0, 0, 0, 0, 0, 0, mkCsv(mk)]); continue; }
     const brs = (r.breaks || []).filter(b => b.start || b.end);
     while (brs.length < 3) brs.push({});
     const brMins = r.breakMins || (r.breaks || []).reduce((s,b) => s + (b.minutes||0), 0);
@@ -406,9 +439,22 @@ function exportTcmDetailCSV(empId, year, month) {
       brs[2].start || '', brs[2].end || '',
       r.punchOut || '',
       Math.round(brMins) || 0, r2(r.actual), r2(r.dailyOT), r2(r.midnight),
-      r.paidLeave ? 1 : 0, r.absent ? 1 : 0
+      r.paidLeave ? 1 : 0, r.absent ? 1 : 0, mkCsv(mk)
     ]);
   }
   const csv = [header, ...rows].map(r => r.join(',')).join('\n');
   dlFile(`勤怠一覧_${emp.name}_${year}年${month}月度.csv`, csv, 'text/csv');
+}
+
+// 賄いのCSV表記（あり/なし/未記録は空欄）
+function mkCsv(v) { return v === true ? 'あり' : v === false ? 'なし' : ''; }
+
+// 賄い担当行のクリック：その日を本店の臨時休業日にする／解除する（ローテーションが1日ずれる）
+function tcmToggleClosed(dateStr) {
+  const on = !!(makanaiDutyCfg.closedDates || {})[dateStr];
+  const msg = on
+    ? `${dateStr} の臨時休業を解除しますか？\n（この日から後の賄い担当が1日ずれます）`
+    : `${dateStr} を本店の臨時休業日にしますか？\n（この日は賄い担当を数えず、後の担当が1日ずれます）`;
+  if (!confirm(msg)) return;
+  setHontenClosedDate(dateStr, !on);
 }
