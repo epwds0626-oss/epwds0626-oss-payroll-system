@@ -76,6 +76,7 @@ function openPunchEditor(empId, dateStr, dy, dm) {
   while (br.length < 3) br.push({});
 
   const labels = ['ランチ前','ランチ後','ディナー後'];
+  const mkNow = typeof getMakanai === 'function' ? getMakanai(empId, dateStr) : undefined;
   const existing = document.getElementById('punchEditorModal');
   if (existing) existing.remove();
 
@@ -105,6 +106,14 @@ function openPunchEditor(empId, dateStr, dy, dm) {
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
         <label style="font-size:12px;width:40px">退勤</label>
         <input type="time" id="pe_out" value="${rec.punchOut||''}" style="${timeStyle}">
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
+        <label style="font-size:12px;width:40px">賄い</label>
+        <select id="pe_makanai" style="${timeStyle}">
+          <option value="" ${mkNow===undefined?'selected':''}>未記録</option>
+          <option value="1" ${mkNow===true?'selected':''}>🍚 あり</option>
+          <option value="0" ${mkNow===false?'selected':''}>なし</option>
+        </select>
       </div>
       <div style="background:#f8faff;border-radius:8px;padding:12px;margin-bottom:16px;font-size:12px;color:#555">
         ※ 実働・残業・深夜時間は保存後に自動計算されます
@@ -173,6 +182,13 @@ function savePunchEditor(empId, dateStr, dy, dm) {
 
   // メモリ更新
   attendance[ym][empId][dateStr] = updated;
+
+  // 賄い：変更があったときだけ打刻データ側に保存（記録・集計のみ。給与計算には使わない）
+  const mkSel = document.getElementById('pe_makanai');
+  if (mkSel && typeof setMakanaiAdmin === 'function') {
+    const mkNew = mkSel.value === '' ? undefined : mkSel.value === '1';
+    if (mkNew !== getMakanai(empId, dateStr)) setMakanaiAdmin(empId, dateStr, mkNew);
+  }
 
   db.ref(`payroll/attendance/${ym}/${empId}/${dateStr}`).update(updated)
     .then(function() {
