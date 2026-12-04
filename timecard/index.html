@@ -106,6 +106,31 @@ body {
 }
 .b-chip .b-dur { color: #e67e22; font-weight: 700; }
 
+/* 賄い */
+.makanai-area { width:100%; max-width:480px; margin-bottom:14px; }
+.makanai-title { font-size:11px; color:#888; letter-spacing:0.1em; margin-bottom:10px; display:flex; justify-content:space-between; }
+.makanai-state { color:#e8a020; font-weight:700; letter-spacing:0; }
+.makanai-btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.mk-btn {
+  background:#243040; border:2px solid #2a3a4a; border-radius:12px;
+  padding:14px 8px; color:#ccc; font-size:14px; font-weight:700; font-family:inherit;
+  cursor:pointer; transition:all 0.15s;
+}
+.mk-btn:active { transform:scale(0.96); }
+.mk-btn.on-yes { background:#3a2a10; border-color:#e8a020; color:#fff; }
+.mk-btn.on-no  { background:#2a3340; border-color:#8a9bb0; color:#fff; }
+.mk-btn:disabled { background:#1c2837; color:#444; cursor:not-allowed; border-color:#2a3a4a; }
+.tc.mk { border-left:3px solid #e8a020; font-size:11px; }
+.mk-summary {
+  background:#2a2210; border:1px solid #e8a020; border-radius:12px;
+  padding:10px 14px; margin-bottom:10px; font-size:13px; color:#f3d9a4;
+  display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.mk-summary b { color:#fff; font-size:20px; margin:0 2px; }
+.mk-summary .mk-sub { font-size:11px; color:#b9a57a; }
+.mk-duty { width:100%; padding-bottom:8px; margin-bottom:2px; border-bottom:1px dashed #5a4a20; font-size:13px; }
+.mk-duty b { font-size:16px; margin:0 6px 0 2px; }
+
 /* 今日の記録 */
 .today-record { width:100%; max-width:480px; }
 .record-row {
@@ -165,6 +190,16 @@ body {
   <button class="punch-btn out" id="btnOut" onclick="punch('out')" disabled>
     <span class="p-icon">🔵</span><span class="p-label">退　勤</span>
   </button>
+</div>
+
+<!-- 賄いエリア（出勤後〜当日中に記録・変更できる） -->
+<div class="makanai-area">
+  <div class="mk-summary" id="mkSummary"></div>
+  <div class="makanai-title"><span>🍚 賄い</span><span class="makanai-state" id="makanaiState"></span></div>
+  <div class="makanai-btns">
+    <button class="mk-btn" id="mkYes" onclick="setMakanai(true)"  disabled>🍚 賄い あり</button>
+    <button class="mk-btn" id="mkNo"  onclick="setMakanai(false)" disabled>賄い なし</button>
+  </div>
 </div>
 
 <!-- 休憩エリア -->
@@ -399,6 +434,17 @@ function updateButtons() {
 
   document.getElementById('brkEnd').disabled = !onBreak;
 
+  // 賄い：出勤打刻があれば押せる（退勤後も当日中は修正可）
+  const canMk = !!(selectedId && rec.in);
+  const mkYes = document.getElementById('mkYes');
+  const mkNo  = document.getElementById('mkNo');
+  mkYes.disabled = !canMk;
+  mkNo.disabled  = !canMk;
+  mkYes.classList.toggle('on-yes', canMk && rec.makanai === true);
+  mkNo.classList.toggle('on-no',   canMk && rec.makanai === false);
+  document.getElementById('makanaiState').textContent =
+    !canMk ? '' : rec.makanai === true ? 'あり' : rec.makanai === false ? 'なし' : '未記録';
+
   const banner = document.getElementById('breakBanner');
   if (onBreak) {
     const cur = breaks.find(b => b.start && !b.end);
@@ -420,13 +466,86 @@ function punch(type) {
     : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
   const label = type === 'in' ? '出勤' : '退勤';
   const time  = nowHHMM();
-  if (!confirm(`${emp.name}${storeSuffix}\n${label}：${time}\n\nよろしいですか？`)) return;
+  // 退勤時は賄いの記録状況も確認に表示する
+  let mkLine = '';
+  if (type === 'out') {
+    const mk = (todayData[selectedId] || {}).makanai;
+    mkLine = mk === true ? '\n🍚 賄い：あり' : mk === false ? '\n賄い：なし'
+      : '\n⚠ 賄いが未記録です（キャンセルして「賄い」ボタンを押してください）';
+  }
+  if (!confirm(`${emp.name}${storeSuffix}\n${label}：${time}${mkLine}\n\nよろしいですか？`)) return;
 
-  dayRef(selectedId).update({ [type]: time, [`${type}Ts`]: Date.now() }, err => {
+  const punchedId = selectedId;
+  dayRef(punchedId).update({ [type]: time, [`${type}Ts`]: Date.now() }, err => {
     if (err) { showToast('通信エラー', true); return; }
     showToast(`${emp.name}${storeSuffix}　${label}：${time}`);
     selectedId = null;
     renderNameGrid();
+    updateButtons();
+    renderBreakChips();
+    // 出勤直後に賄いの有無をその場で選べるようにする
+    if (type === 'in') showMakanaiAsk(punchedId, `${emp.name}${storeSuffix}`);
+  });
+}
+
+// ── 出勤直後の賄い確認（あり／なし／あとで） ─────────────
+let mkAskTimer = null;
+function showMakanaiAsk(empKey, label) {
+  closeMakanaiAsk();
+  const overlay = document.createElement('div');
+  overlay.id = 'makanaiAsk';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:100;display:flex;align-items:center;justify-content:center';
+  overlay.innerHTML = `
+    <div style="background:#1c2837;border:1px solid #2a3a4a;border-radius:16px;padding:24px;width:300px;text-align:center">
+      <div style="font-size:15px;font-weight:700;margin-bottom:6px">${label}</div>
+      <div style="font-size:13px;color:#ccc;margin-bottom:18px">今日、賄いを食べますか？</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
+        <button class="mk-btn on-yes" onclick="answerMakanai(true)">🍚 あり</button>
+        <button class="mk-btn on-no"  onclick="answerMakanai(false)">なし</button>
+      </div>
+      <button onclick="closeMakanaiAsk()"
+        style="background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit">
+        あとで決める
+      </button>
+    </div>`;
+  overlay.dataset.key = String(empKey);
+  overlay.dataset.label = label;
+  document.body.appendChild(overlay);
+  // 放置されても次の人が使えるよう20秒で閉じる（未記録のまま）
+  mkAskTimer = setTimeout(closeMakanaiAsk, 20000);
+}
+function closeMakanaiAsk() {
+  if (mkAskTimer) { clearTimeout(mkAskTimer); mkAskTimer = null; }
+  const el = document.getElementById('makanaiAsk');
+  if (el) el.remove();
+}
+function answerMakanai(val) {
+  const el = document.getElementById('makanaiAsk');
+  if (!el) return;
+  const raw   = el.dataset.key;
+  const key   = /^\d+$/.test(raw) ? parseInt(raw) : raw;
+  const label = el.dataset.label;
+  closeMakanaiAsk();
+  dayRef(key).update({ makanai: val, makanaiTs: Date.now() }, err => {
+    if (err) { showToast('通信エラー', true); return; }
+    showToast(`${label}　${val ? '🍚 賄い あり' : '賄い なし'}`);
+  });
+}
+
+// ── 賄い：あり／なし ─────────────────────────────────────
+function setMakanai(val) {
+  if (!selectedId) return;
+  const rec = todayData[selectedId] || {};
+  if (!rec.in) { showToast('先に出勤を打刻してください', true); return; }
+  const baseId = typeof selectedId === 'string' && selectedId.includes('_')
+    ? parseInt(selectedId) : selectedId;
+  const emp = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
+  const storeSuffix = typeof selectedId === 'string' && selectedId.includes('_enya') ? '【本店】'
+    : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
+  const label = val ? '🍚 賄い あり' : '賄い なし';
+  dayRef(selectedId).update({ makanai: val, makanaiTs: Date.now() }, err => {
+    if (err) { showToast('通信エラー', true); return; }
+    showToast(`${emp ? emp.name : ''}${storeSuffix}　${label}`);
   });
 }
 
@@ -507,8 +626,68 @@ function renderBreakChips() {
   }).join('');
 }
 
+// ── 賄い担当ローテーション（本店のみ） ─────────────────
+// js/data.js の getMakanaiDutyId と同じ計算。変更時は両方を直すこと。
+// 青木→小沼→勘田 を1日ごとに回す。店休日（毎週木曜＋臨時休業日）は数えない。
+const MAKANAI_DUTY_DEFAULT = { members:[1,3,10], anchorDate:'2026-12-05', closedDows:[4], closedDates:{} };
+let makanaiDutyCfg = { ...MAKANAI_DUTY_DEFAULT };
+function ymdStr(d) { return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; }
+function isHontenClosed(dateStr) {
+  const dow = new Date(dateStr + 'T00:00:00').getDay();
+  return (makanaiDutyCfg.closedDows || []).includes(dow) || !!(makanaiDutyCfg.closedDates || {})[dateStr];
+}
+function getMakanaiDutyId(dateStr) {
+  const members = makanaiDutyCfg.members || [];
+  if (!members.length || isHontenClosed(dateStr)) return null;
+  const a = new Date(makanaiDutyCfg.anchorDate + 'T00:00:00');
+  const t = new Date(dateStr + 'T00:00:00');
+  const step = t >= a ? 1 : -1;
+  let n = 0;
+  for (const d = new Date(a); ymdStr(d) !== dateStr; d.setDate(d.getDate() + step)) {
+    const next = new Date(d); next.setDate(next.getDate() + step);
+    if (!isHontenClosed(ymdStr(next))) n += step;
+  }
+  return members[((n % members.length) + members.length) % members.length];
+}
+function dutyName(dateStr) {
+  const id = getMakanaiDutyId(dateStr);
+  if (id === null) return null;
+  const s = STAFF.find(s => String(s.id) === String(id));
+  return s ? s.name : '';
+}
+db.ref('payroll/makanaiDuty').on('value', snap => {
+  makanaiDutyCfg = { ...MAKANAI_DUTY_DEFAULT, ...(snap.val() || {}) };
+  renderMakanaiSummary();
+});
+
+// ── 本日の賄い合計（店舗別） ─────────────────────────────
+function renderMakanaiSummary() {
+  let yes = 0, no = 0, unset = 0, enya = 0, marco = 0;
+  for (const [key, rec] of Object.entries(todayData)) {
+    if (!rec || !rec.in) continue;
+    if (rec.makanai === true) {
+      yes++;
+      const k = String(key);
+      const store = k.endsWith('_marco') ? 'マルコ' : k.endsWith('_enya') ? '本店'
+        : ((STAFF.find(s => String(s.id) === k) || {}).store || '');
+      if (store === 'マルコ') marco++; else enya++;
+    } else if (rec.makanai === false) no++;
+    else unset++;
+  }
+  const today = todayKey();
+  const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
+  const dToday = dutyName(today);
+  const dTmr   = dutyName(ymdStr(tmr));
+  document.getElementById('mkSummary').innerHTML =
+    `<div class="mk-duty">🍳 本店の賄い担当　<b>${dToday === null ? '店休日' : (dToday || '—')}</b>
+       <span class="mk-sub">明日：${dTmr === null ? '店休日' : (dTmr || '—')}</span></div>
+     <span>🍚 本日の賄い <b>${yes}</b>食</span>
+     <span class="mk-sub">本店 ${enya}・マルコ ${marco}　／　なし ${no}・未記録 ${unset}</span>`;
+}
+
 // ── 今日の全員一覧 ────────────────────────────────────────
 function renderTodayList() {
+  renderMakanaiSummary();
   // 通常スタッフ + 両店スタッフ(_enya/_marco)を展開してリスト化
   const displayList = [];
   for (const s of STAFF) {
@@ -553,6 +732,7 @@ function renderTodayList() {
       <div class="record-right">
         ${rec.in  ? `<span class="tc in">${rec.in}</span>` : ''}
         ${breaks.length ? brkChips : ''}
+        ${rec.makanai === true ? '<span class="tc mk">🍚 賄い</span>' : ''}
         ${rec.out ? `<span class="tc out">${rec.out}</span>` : onBreak ? '<span class="working-badge">休憩中</span>' : rec.in ? '<span class="working-badge">勤務中</span>' : ''}
         ${workStr ? `<span style="font-size:11px;color:#888">${workStr}</span>` : ''}
       </div>
