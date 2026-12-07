@@ -766,6 +766,17 @@ function refreshCurrentPageData() {
   }
 }
 
+// 【R8.12.7】打刻画面（ログインなし）用に、名前・店舗・在籍状況・並び順だけを payroll_public/staff に置く。給与・住所などは載せない
+let _publicStaffJson = '';
+function syncPublicStaff(list) {
+  const out = {};
+  (list || []).forEach(e => { if (e && e.id != null && e.name) out[e.id] = { id: e.id, name: e.name, store: e.store || '', status: e.status || '', order: e.order ?? null }; });
+  const j = JSON.stringify(out);
+  if (j === _publicStaffJson) return;
+  _publicStaffJson = j;
+  db.ref('payroll_public/staff').set(out).catch(err => console.warn('payroll_public/staff の更新に失敗', err));
+}
+
 function initFirebaseData() {
   showLoadingOverlay(true);
 
@@ -788,6 +799,7 @@ function initFirebaseData() {
       FB.employees().set(empObj);
       employees = DEFAULT_EMPLOYEES.map((e, i) => ({ ...e, order: i * 10 }));
     }
+    syncPublicStaff(employees);
     if (!_fbLoaded) {
       onLoad();
     } else {
