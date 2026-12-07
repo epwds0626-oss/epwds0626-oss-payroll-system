@@ -752,7 +752,7 @@ function showToast(msg, isErr=false) {
 }
 
 // ── 初期化 ───────────────────────────────────────────────
-db.ref('payroll/employees').on('value', snap => {
+db.ref('payroll_public/staff').on('value', snap => {   // 【R8.12.7】給与データは読まず、名前と店舗だけの一覧を読む
   const val = snap.val();
   if (val) {
     const raw = Array.isArray(val) ? val.filter(Boolean) : Object.values(val);
