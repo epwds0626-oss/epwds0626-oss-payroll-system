@@ -18,8 +18,8 @@ let currentMonth = _payMonth;
 document.addEventListener('DOMContentLoaded', () => {
   initYearMonth();
   setupNav();
-  // Firebase からデータ読み込み後にページを描画
-  initFirebaseData();
+  // Firebase からデータ読み込み後にページを描画（【R8.12.7】Googleログインできてから読む）
+  whenPayrollLogin(function(){ initFirebaseData(); });
 });
 
 function initYearMonth() {
