@@ -135,6 +135,17 @@ body {
 .tc.hc { border-left:3px solid #27ae60; font-size:11px; }
 .tc.hc.ng { border-left-color:#ff4d4d; color:#ff9b9b; }
 
+/* 出勤までの案内 */
+.in-guide { width:100%; max-width:480px; margin-bottom:8px; font-size:13px; font-weight:700; text-align:center; color:#9fb3c8; min-height:18px; }
+.in-guide .todo { color:#e8a020; }
+.in-guide .ready { color:#2ecc71; }
+.hc-step { display:inline-block; background:#e8a020; color:#1a1a1a; border-radius:50%; width:20px; height:20px; line-height:20px; text-align:center; font-size:12px; font-weight:800; margin-right:6px; }
+.done-box { background:#1c2837; border:2px solid #27ae60; border-radius:18px; padding:26px 22px; width:100%; max-width:420px; text-align:center; }
+.done-box .d-time { font-size:14px; color:#9fb3c8; margin-bottom:4px; }
+.done-box .d-name { font-size:18px; font-weight:800; color:#fff; margin-bottom:18px; }
+.done-box .d-msg { font-size:19px; font-weight:800; line-height:1.7; color:#fff; margin-bottom:22px; }
+.done-box .d-msg em { font-style:normal; color:#f5c451; }
+
 /* 賄い */
 .makanai-area { width:100%; max-width:480px; margin-bottom:14px; }
 .makanai-title { font-size:11px; color:#888; letter-spacing:0.1em; margin-bottom:10px; display:flex; justify-content:space-between; }
@@ -211,7 +222,32 @@ body {
   <div class="name-grid" id="nameGrid"><div class="loading">読込中...</div></div>
 </div>
 
+<!-- 体温・健康チェック（名前を選んだら入力 → 出勤のときに一緒に記録） -->
+<div class="health-area locked" id="healthArea">
+  <div class="hc-sum" id="hcSummary"></div>
+  <div class="health-title"><b><span class="hc-step">1</span><span id="hcHead">🌡 体温・健康チェック</span></b><span class="health-state" id="healthState"></span></div>
+  <div class="temp-row" id="tempRow">
+    <button class="temp-btn" onclick="tempStep(-1)">−</button>
+    <div class="temp-val empty" id="tempVal">--.-<small>℃</small></div>
+    <button class="temp-btn" onclick="tempStep(1)">＋</button>
+  </div>
+  <div class="hc-list" id="hcList"></div>
+  <button class="hc-save" id="hcSaveBtn" onclick="saveHealth()">健康チェックを直す</button>
+  <div class="hc-note">37.5℃以上、またはチェックが付かない項目があるときは、食材にさわる前に店長に伝えてください。マルコの人は体温計がないため、チェックだけを記録します（圷さんは本店で体温も測ります）。</div>
+</div>
+
+<!-- 賄いエリア（出勤後〜当日中に記録・変更できる） -->
+<div class="makanai-area">
+  <div class="mk-summary" id="mkSummary"></div>
+  <div class="makanai-title"><span><span class="hc-step">2</span>🍚 賄い</span><span class="makanai-state" id="makanaiState"></span></div>
+  <div class="makanai-btns">
+    <button class="mk-btn" id="mkYes" onclick="setMakanai(true)"  disabled>🍚 賄い あり</button>
+    <button class="mk-btn" id="mkNo"  onclick="setMakanai(false)" disabled>賄い なし</button>
+  </div>
+</div>
+
 <!-- 出退勤ボタン -->
+<div class="in-guide" id="inGuide"></div>
 <div class="punch-area">
   <button class="punch-btn in"  id="btnIn"  onclick="punch('in')"  disabled>
     <span class="p-icon">🟢</span><span class="p-label">出　勤</span>
@@ -219,30 +255,6 @@ body {
   <button class="punch-btn out" id="btnOut" onclick="punch('out')" disabled>
     <span class="p-icon">🔵</span><span class="p-label">退　勤</span>
   </button>
-</div>
-
-<!-- 体温・健康チェック（出勤後に記録する） -->
-<div class="health-area locked" id="healthArea">
-  <div class="hc-sum" id="hcSummary"></div>
-  <div class="health-title"><b id="hcHead">🌡 体温・健康チェック</b><span class="health-state" id="healthState"></span></div>
-  <div class="temp-row" id="tempRow">
-    <button class="temp-btn" onclick="tempStep(-1)">−</button>
-    <div class="temp-val empty" id="tempVal">--.-<small>℃</small></div>
-    <button class="temp-btn" onclick="tempStep(1)">＋</button>
-  </div>
-  <div class="hc-list" id="hcList"></div>
-  <button class="hc-save" onclick="saveHealth()">健康チェックを記録する</button>
-  <div class="hc-note">37.5℃以上、またはチェックが付かない項目があるときは、食材にさわる前に店長に伝えてください。マルコの人は体温計がないため、チェックだけを記録します（圷さんは本店で体温も測ります）。</div>
-</div>
-
-<!-- 賄いエリア（出勤後〜当日中に記録・変更できる） -->
-<div class="makanai-area">
-  <div class="mk-summary" id="mkSummary"></div>
-  <div class="makanai-title"><span>🍚 賄い</span><span class="makanai-state" id="makanaiState"></span></div>
-  <div class="makanai-btns">
-    <button class="mk-btn" id="mkYes" onclick="setMakanai(true)"  disabled>🍚 賄い あり</button>
-    <button class="mk-btn" id="mkNo"  onclick="setMakanai(false)" disabled>賄い なし</button>
-  </div>
 </div>
 
 <!-- 休憩エリア -->
@@ -413,6 +425,7 @@ function selectStaff(id) {
   renderNameGrid();
   updateButtons();
   renderBreakChips();
+  scrollToHealth();
 }
 
 function showStoreSelectUI(id) {
@@ -459,15 +472,25 @@ function selectBothStore(id, store) {
   renderNameGrid();
   updateButtons();
   renderBreakChips();
+  scrollToHealth();
+}
+
+// 出勤前の人を選んだら、体温の欄まで画面を動かす
+function scrollToHealth() {
+  const rec = todayData[selectedId] || {};
+  if (rec.in) return;
+  setTimeout(() => document.getElementById('healthArea').scrollIntoView({ behavior:'smooth', block:'start' }), 50);
 }
 
 // ── ボタン状態更新 ──────────────────────────────────────
 function updateButtons() {
   const rec = selectedId ? (todayData[selectedId] || {}) : {};
+  updateHealthArea(rec);
   const breaks  = rec.breaks || [];
   const onBreak = breaks.some(b => b.start && !b.end);
 
-  document.getElementById('btnIn').disabled  = !selectedId || !!rec.in;
+  const miss = selectedId && !rec.in ? inMissing() : [];
+  document.getElementById('btnIn').disabled  = !selectedId || !!rec.in || miss.length > 0;
   document.getElementById('btnOut').disabled = !selectedId || !rec.in || !!rec.out || onBreak;
 
   const canBreak = !!(selectedId && rec.in && !rec.out && !onBreak);
@@ -477,18 +500,22 @@ function updateButtons() {
 
   document.getElementById('brkEnd').disabled = !onBreak;
 
-  // 賄い：出勤打刻があれば押せる（退勤後も当日中は修正可）
-  const canMk = !!(selectedId && rec.in);
+  // 賄い：名前を選べば押せる（出勤前は選ぶだけ・退勤後も当日中は修正可）
+  const canMk = !!selectedId;
+  const mkVal = rec.in ? rec.makanai : preMakanai();
   const mkYes = document.getElementById('mkYes');
   const mkNo  = document.getElementById('mkNo');
   mkYes.disabled = !canMk;
   mkNo.disabled  = !canMk;
-  mkYes.classList.toggle('on-yes', canMk && rec.makanai === true);
-  mkNo.classList.toggle('on-no',   canMk && rec.makanai === false);
+  mkYes.classList.toggle('on-yes', canMk && mkVal === true);
+  mkNo.classList.toggle('on-no',   canMk && mkVal === false);
   document.getElementById('makanaiState').textContent =
-    !canMk ? '' : rec.makanai === true ? 'あり' : rec.makanai === false ? 'なし' : '未記録';
-
-  updateHealthArea(selectedId ? rec : {});
+    !canMk ? '' : mkVal === true ? 'あり' : mkVal === false ? 'なし' : rec.in ? '未記録' : '選んでください';
+  // 出勤ボタンの上の案内
+  const g = document.getElementById('inGuide');
+  g.innerHTML = !selectedId ? '' : rec.in ? ''
+    : miss.length ? `<span class="todo">▲ ${miss.join('・')}を入れると「出勤」を押せます</span>`
+    : '<span class="ready">▼ 準備OK。「出勤」を押してください</span>';
 
   const banner = document.getElementById('breakBanner');
   if (onBreak) {
@@ -511,8 +538,8 @@ function punch(type) {
     : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
   const label = type === 'in' ? '出勤' : '退勤';
   const time  = nowHHMM();
-  // 出勤は「健康チェック → 賄いチェック」が終わってから記録する
-  if (type === 'in') { startInFlow(selectedId, `${emp.name}${storeSuffix}`); return; }
+  // 出勤：体温・健康チェック・賄いと一緒にまとめて記録する
+  if (type === 'in') { punchIn(`${emp.name}${storeSuffix}`, time); return; }
   // 退勤時は賄いの記録状況も確認に表示する
   let mkLine = '';
   if (type === 'out') {
@@ -536,6 +563,25 @@ function punch(type) {
   });
 }
 
+
+function punchIn(label, time) {
+  const key = selectedId;
+  const miss = inMissing();
+  if (miss.length) { showToast(`先に「${miss.join('」「')}」を入れてください`, true); return; }
+  const health = buildHealth();
+  if (!health) return;
+  const makanai = preMakanai();
+  dayRef(key).update({ in: time, inTs: Date.now(), health, makanai, makanaiTs: Date.now() }, err => {
+    if (err) { showToast('通信エラー：出勤は記録されていません', true); return; }
+    selectedId = null;
+    preMk = { key:null, val:undefined };
+    renderNameGrid();
+    updateButtons();
+    renderBreakChips();
+    if (health.ng) healthNgAlert(label, health);
+    showInDone(label, time);
+  });
+}
 
 // ── 体温・健康チェック ─────────────────────────────────
 const HC_ITEMS = [
@@ -562,6 +608,17 @@ function isMarcoKey(key) {
 function hcIsNg(h) {
   return !!h && ((h.temp != null && h.temp >= HC_HOT) || HC_ITEMS.some(i => !(h.ok || {})[i.k]));
 }
+// 出勤前に選んだ賄い（出勤のときに一緒に記録する）
+let preMk = { key:null, val:undefined };
+function preMakanai() { return preMk.key !== null && String(preMk.key) === String(selectedId) ? preMk.val : undefined; }
+// 出勤ボタンを押せる状態か（体温 → 健康チェック → 賄い の入力がそろったか）
+function inMissing() {
+  const miss = [];
+  if (String(hcForm.key) !== String(selectedId)) return ['体温'];
+  if (!hcForm.noTemp && hcForm.temp == null) miss.push('体温');
+  if (preMakanai() === undefined) miss.push('賄い');
+  return miss;
+}
 // 選んだ人が変わったら、記録済みの値を画面に読み込む
 function hcLoad(key, rec) {
   if (hcForm.key === key) return;
@@ -581,12 +638,14 @@ function renderHealthForm(prefix) {
 }
 function renderHealthAll() { renderHealthForm(''); renderHealthForm('ask_'); }
 function tempStep(d) {
+  if (!selectedId) return;
   if (hcForm.temp == null) hcForm.temp = 36.5;
   else hcForm.temp = Math.round((hcForm.temp + d * 0.1) * 10) / 10;
   hcForm.temp = Math.min(40, Math.max(34, hcForm.temp));
   renderHealthAll();
+  updateButtons();
 }
-function hcToggle(k) { hcForm.ok[k] = !hcForm.ok[k]; renderHealthAll(); }
+function hcToggle(k) { if (!selectedId) return; hcForm.ok[k] = !hcForm.ok[k]; renderHealthAll(); updateButtons(); }
 
 // 画面の入力から記録用のデータを作る（体温が未入力なら null）
 function buildHealth() {
@@ -625,14 +684,25 @@ function staffLabel(key) {
 }
 function updateHealthArea(rec) {
   const area = document.getElementById('healthArea');
-  const can = !!(selectedId && rec.in);
+  const can = !!selectedId;
   area.classList.toggle('locked', !can);
   const st = document.getElementById('healthState');
-  if (!can) { st.textContent = ''; st.className = 'health-state'; if (!inFlow) { hcForm = { key:null, temp:null, ok:{}, noTemp:false }; renderHealthForm(''); document.getElementById('hcHead').textContent = '🌡 体温・健康チェック'; } return; }
+  const saveBtn = document.getElementById('hcSaveBtn');
+  if (!can) {
+    st.textContent = ''; st.className = 'health-state';
+    hcForm = { key:null, temp:null, ok:{}, noTemp:false };
+    renderHealthForm('');
+    document.getElementById('hcHead').textContent = '🌡 体温・健康チェック';
+    saveBtn.style.display = 'none';
+    return;
+  }
   hcLoad(selectedId, rec);
-  document.getElementById('hcHead').textContent = hcForm.noTemp ? '✓ 健康チェック' : '🌡 体温・健康チェック';
   renderHealthForm('');
+  document.getElementById('hcHead').textContent = hcForm.noTemp ? '✓ 健康チェック' : '🌡 体温・健康チェック';
+  // 出勤前は入力だけ（出勤ボタンで一緒に記録）。出勤後は「直す」ボタンで記録し直せる
+  saveBtn.style.display = rec.in ? '' : 'none';
   const h = rec.health;
+  if (!rec.in) { st.textContent = '出勤のときに記録'; st.className = 'health-state none'; return; }
   st.textContent = !h ? '未記録' : h.ng ? '要確認' : '記録済み';
   st.className = 'health-state ' + (!h ? 'none' : h.ng ? 'ng' : 'ok');
 }
@@ -647,113 +717,35 @@ function renderHealthSummary() {
     (ng ? `　<span class="ng">⚠ 要確認 ${ng}人</span>` : '');
 }
 
-// ── 出勤の流れ：①健康チェック → ②賄いチェック → ③出勤を記録 ─────
-// 2つのチェックが終わるまで出勤は記録しない。出勤時刻は「出勤」を押した時刻。
-let inFlow = null;      // { key, label, time, ts, health }
-let inFlowTimer = null;
-const FLOW_BOX = 'background:#1c2837;border:1px solid #2a3a4a;border-radius:16px;padding:18px;width:100%;max-width:420px';
-const CANCEL_BTN = 'display:block;margin:12px auto 0;background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit';
-
-function flowOverlay(html) {
-  closeFlowOverlay();
+// ── 出勤のあとの案内 ───────────────────────────────────
+let doneTimer = null;
+function showInDone(label, time) {
+  closeInDone();
   const o = document.createElement('div');
-  o.id = 'inFlowAsk';
-  o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:100;display:flex;align-items:center;justify-content:center;padding:12px';
-  o.innerHTML = html;
+  o.id = 'inDone';
+  o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:100;display:flex;align-items:center;justify-content:center;padding:12px';
+  o.onclick = closeInDone;
+  o.innerHTML = `
+    <div class="done-box">
+      <div class="d-time">出勤 ${time}</div>
+      <div class="d-name">${label}</div>
+      <div class="d-msg">📋 <em>本日の予約状況</em>を確認したあと、<br>🧼 <em>手をよく洗ってから</em><br>作業に入りましょう。</div>
+      <button class="hc-save" onclick="closeInDone()">確認しました</button>
+    </div>`;
   document.body.appendChild(o);
-  // 放置されたら出勤せずに閉じる（次の人が使えるように）
-  if (inFlowTimer) clearTimeout(inFlowTimer);
-  inFlowTimer = setTimeout(() => cancelInFlow('時間切れ'), 180000);
+  doneTimer = setTimeout(closeInDone, 20000);
 }
-function closeFlowOverlay() {
-  const el = document.getElementById('inFlowAsk');
+function closeInDone() {
+  if (doneTimer) { clearTimeout(doneTimer); doneTimer = null; }
+  const el = document.getElementById('inDone');
   if (el) el.remove();
-}
-function flowHead(step) {
-  const steps = ['健康チェック', '賄いチェック', '出勤'];
-  return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <b style="font-size:15px">${inFlow.label}</b>
-      <span style="font-size:12px;color:#9fb3c8">出勤 ${inFlow.time}</span></div>
-    <div style="display:flex;gap:4px;margin-bottom:14px">${steps.map((t, n) =>
-      `<span style="flex:1;text-align:center;font-size:11px;font-weight:700;padding:5px 0;border-radius:6px;${
-        n < step ? 'background:#183226;color:#2ecc71' : n === step ? 'background:#e8a020;color:#1a1a1a' : 'background:#243040;color:#667'}">${n + 1}. ${t}</span>`).join('')}</div>`;
-}
-function startInFlow(key, label) {
-  inFlow = { key, label, time: nowHHMM(), ts: Date.now(), health: null };
-  hcForm = { key, temp: null, ok: {}, noTemp: isMarcoKey(key) };
-  showFlowHealth();
-}
-function showFlowHealth() {
-  flowOverlay(`
-    <div class="health-area" style="margin:0;${FLOW_BOX}">
-      ${flowHead(0)}
-      <div class="temp-row" id="ask_tempRow">
-        <button class="temp-btn" onclick="tempStep(-1)">−</button>
-        <div class="temp-val empty" id="ask_tempVal">--.-<small>℃</small></div>
-        <button class="temp-btn" onclick="tempStep(1)">＋</button>
-      </div>
-      <div class="hc-list" id="ask_hcList"></div>
-      <button class="hc-save" onclick="flowHealthNext()">次へ（賄いチェック）</button>
-      <button onclick="cancelInFlow()" style="${CANCEL_BTN}">出勤をやめる</button>
-    </div>`);
-  renderHealthForm('ask_');
-}
-function flowHealthNext() {
-  if (!inFlow) return;
-  const health = buildHealth();
-  if (!health) return;
-  inFlow.health = health;
-  if (health.ng) healthNgAlert(inFlow.label, health);
-  showFlowMakanai();
-}
-function showFlowMakanai() {
-  flowOverlay(`
-    <div style="${FLOW_BOX};text-align:center">
-      ${flowHead(1)}
-      <div style="font-size:14px;color:#ddd;margin-bottom:16px">今日、賄いを食べますか？</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <button class="mk-btn on-yes" style="padding:18px 8px;font-size:16px" onclick="finishInFlow(true)">🍚 あり</button>
-        <button class="mk-btn on-no"  style="padding:18px 8px;font-size:16px" onclick="finishInFlow(false)">なし</button>
-      </div>
-      <button onclick="showFlowHealth()" style="${CANCEL_BTN}">← 健康チェックに戻る</button>
-      <button onclick="cancelInFlow()" style="${CANCEL_BTN};margin-top:8px">出勤をやめる</button>
-    </div>`);
-}
-// ③ 2つのチェックと出勤をまとめて記録する
-function finishInFlow(makanai) {
-  if (!inFlow || !inFlow.health) return;
-  const f = inFlow;
-  if ((todayData[f.key] || {}).in) {   // 別の端末で先に出勤済み
-    endInFlow(); showToast('すでに出勤が記録されています', true); return;
-  }
-  endInFlow();
-  dayRef(f.key).update({ in: f.time, inTs: f.ts, health: f.health, makanai, makanaiTs: Date.now() }, err => {
-    if (err) { showToast('通信エラー：出勤は記録されていません', true); return; }
-    showToast(`${f.label}　出勤：${f.time}　${makanai ? '🍚 賄い あり' : '賄い なし'}`);
-    if (String(selectedId) === String(f.key)) selectedId = null;
-    renderNameGrid();
-    updateButtons();
-    renderBreakChips();
-  });
-}
-function endInFlow() {
-  if (inFlowTimer) { clearTimeout(inFlowTimer); inFlowTimer = null; }
-  closeFlowOverlay();
-  inFlow = null;
-  hcForm = { key:null, temp:null, ok:{}, noTemp:false };
-}
-function cancelInFlow(reason) {
-  if (!inFlow) return;
-  endInFlow();
-  showToast(`${reason ? reason + '：' : ''}出勤は記録されていません`, true);
-  updateButtons();
 }
 
 // ── 賄い：あり／なし ─────────────────────────────────────
 function setMakanai(val) {
   if (!selectedId) return;
   const rec = todayData[selectedId] || {};
-  if (!rec.in) { showToast('先に出勤を打刻してください', true); return; }
+  if (!rec.in) { preMk = { key: selectedId, val }; updateButtons(); return; }   // 出勤前は選ぶだけ
   const baseId = typeof selectedId === 'string' && selectedId.includes('_')
     ? parseInt(selectedId) : selectedId;
   const emp = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
