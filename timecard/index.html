@@ -106,6 +106,35 @@ body {
 }
 .b-chip .b-dur { color: #e67e22; font-weight: 700; }
 
+
+/* 体温・健康チェック */
+.health-area { width:100%; max-width:480px; margin-bottom:14px; background:#16212e; border:1px solid #2a3a4a; border-radius:14px; padding:12px; }
+.health-title { font-size:12px; color:#9fb3c8; letter-spacing:0.05em; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.health-title b { color:#fff; font-size:14px; letter-spacing:0; }
+.health-state { font-weight:700; font-size:12px; }
+.health-state.ok { color:#2ecc71; } .health-state.ng { color:#ff6b6b; } .health-state.none { color:#e8a020; }
+.temp-row { display:grid; grid-template-columns:64px 1fr 64px; gap:8px; align-items:center; margin-bottom:10px; }
+.temp-btn { background:#243040; border:2px solid #2a3a4a; border-radius:12px; height:56px; color:#fff; font-size:26px; font-weight:700; font-family:inherit; cursor:pointer; }
+.temp-btn:active { transform:scale(0.95); }
+.temp-val { text-align:center; font-size:34px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; }
+.temp-val small { font-size:16px; color:#9fb3c8; margin-left:2px; }
+.temp-val.empty { color:#55677a; }
+.temp-val.hot { color:#ff6b6b; }
+.hc-list { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; }
+.hc-item { background:#243040; border:2px solid #2a3a4a; border-radius:10px; padding:10px 8px; color:#9fb3c8; font-size:13px; font-weight:700; font-family:inherit; text-align:left; cursor:pointer; line-height:1.35; display:flex; gap:6px; align-items:flex-start; }
+.hc-item .bx { flex:0 0 20px; height:20px; border-radius:5px; border:2px solid #55677a; display:inline-flex; align-items:center; justify-content:center; font-size:14px; color:#fff; }
+.hc-item.on { border-color:#27ae60; color:#fff; background:#183226; }
+.hc-item.on .bx { background:#27ae60; border-color:#27ae60; }
+.hc-save { width:100%; background:#27ae60; border:none; border-radius:12px; padding:14px; color:#fff; font-size:15px; font-weight:800; font-family:inherit; cursor:pointer; }
+.hc-save:active { transform:scale(0.98); }
+.health-area.locked .temp-btn, .health-area.locked .hc-item, .health-area.locked .hc-save { opacity:0.35; pointer-events:none; }
+.hc-note { font-size:11px; color:#8aa0b5; margin-top:8px; line-height:1.5; }
+.hc-sum { font-size:12px; color:#c8d6e5; margin-bottom:10px; }
+.hc-sum b { color:#fff; }
+.hc-sum .ng { color:#ff6b6b; font-weight:700; }
+.tc.hc { border-left:3px solid #27ae60; font-size:11px; }
+.tc.hc.ng { border-left-color:#ff4d4d; color:#ff9b9b; }
+
 /* 賄い */
 .makanai-area { width:100%; max-width:480px; margin-bottom:14px; }
 .makanai-title { font-size:11px; color:#888; letter-spacing:0.1em; margin-bottom:10px; display:flex; justify-content:space-between; }
@@ -190,6 +219,20 @@ body {
   <button class="punch-btn out" id="btnOut" onclick="punch('out')" disabled>
     <span class="p-icon">🔵</span><span class="p-label">退　勤</span>
   </button>
+</div>
+
+<!-- 体温・健康チェック（出勤後に記録する） -->
+<div class="health-area locked" id="healthArea">
+  <div class="hc-sum" id="hcSummary"></div>
+  <div class="health-title"><b id="hcHead">🌡 体温・健康チェック</b><span class="health-state" id="healthState"></span></div>
+  <div class="temp-row" id="tempRow">
+    <button class="temp-btn" onclick="tempStep(-1)">−</button>
+    <div class="temp-val empty" id="tempVal">--.-<small>℃</small></div>
+    <button class="temp-btn" onclick="tempStep(1)">＋</button>
+  </div>
+  <div class="hc-list" id="hcList"></div>
+  <button class="hc-save" onclick="saveHealth()">健康チェックを記録する</button>
+  <div class="hc-note">37.5℃以上、またはチェックが付かない項目があるときは、食材にさわる前に店長に伝えてください。マルコは体温計がないため、チェックだけを記録します。</div>
 </div>
 
 <!-- 賄いエリア（出勤後〜当日中に記録・変更できる） -->
@@ -445,6 +488,8 @@ function updateButtons() {
   document.getElementById('makanaiState').textContent =
     !canMk ? '' : rec.makanai === true ? 'あり' : rec.makanai === false ? 'なし' : '未記録';
 
+  updateHealthArea(selectedId ? rec : {});
+
   const banner = document.getElementById('breakBanner');
   if (onBreak) {
     const cur = breaks.find(b => b.start && !b.end);
@@ -472,6 +517,9 @@ function punch(type) {
     const mk = (todayData[selectedId] || {}).makanai;
     mkLine = mk === true ? '\n🍚 賄い：あり' : mk === false ? '\n賄い：なし'
       : '\n⚠ 賄いが未記録です（キャンセルして「賄い」ボタンを押してください）';
+    const hc = (todayData[selectedId] || {}).health;
+    mkLine += hc ? `\n🌡 健康チェック：${hc.temp != null ? hc.temp.toFixed(1) + '℃' : '記録済み'}${hc.ng ? '（要確認）' : ''}`
+      : '\n⚠ 健康チェックが未記録です';
   }
   if (!confirm(`${emp.name}${storeSuffix}\n${label}：${time}${mkLine}\n\nよろしいですか？`)) return;
 
@@ -484,8 +532,161 @@ function punch(type) {
     updateButtons();
     renderBreakChips();
     // 出勤直後に賄いの有無をその場で選べるようにする
-    if (type === 'in') showMakanaiAsk(punchedId, `${emp.name}${storeSuffix}`);
+    // 出勤直後に体温・健康チェック → 賄いの順でその場で記録できるようにする
+    if (type === 'in') showHealthAsk(punchedId, `${emp.name}${storeSuffix}`);
   });
+}
+
+
+// ── 体温・健康チェック ─────────────────────────────────
+const HC_ITEMS = [
+  { k:'cold',    t:'熱・せき・のどの痛みはない' },
+  { k:'stomach', t:'下痢・おう吐・腹痛はない' },
+  { k:'hand',    t:'手や指に傷・化膿はない' },
+  { k:'nail',    t:'爪は短く、身だしなみOK' },
+];
+const HC_HOT = 37.5;
+let hcForm = { key:null, temp:null, ok:{}, noTemp:false };   // 画面上の入力中の値
+
+// マルコには体温計がないので、マルコで働く人は体温なし（チェックだけ）
+function isMarcoKey(key) {
+  const k = String(key);
+  if (k.endsWith('_marco')) return true;
+  if (k.endsWith('_enya')) return false;
+  return ((STAFF.find(s => String(s.id) === k) || {}).store || '') === 'マルコ';
+}
+
+function hcIsNg(h) {
+  return !!h && ((h.temp != null && h.temp >= HC_HOT) || HC_ITEMS.some(i => !(h.ok || {})[i.k]));
+}
+// 選んだ人が変わったら、記録済みの値を画面に読み込む
+function hcLoad(key, rec) {
+  if (hcForm.key === key) return;
+  const h = (rec && rec.health) || null;
+  hcForm = { key, temp: h && h.temp != null ? h.temp : null, ok: h ? { ...(h.ok || {}) } : {}, noTemp: isMarcoKey(key) };
+}
+function renderHealthForm(prefix) {
+  const t = document.getElementById(prefix + 'tempVal');
+  if (!t) return;
+  document.getElementById(prefix + 'tempRow').style.display = hcForm.noTemp ? 'none' : '';
+  t.innerHTML = (hcForm.temp == null ? '--.-' : hcForm.temp.toFixed(1)) + '<small>℃</small>';
+  t.classList.toggle('empty', hcForm.temp == null);
+  t.classList.toggle('hot', hcForm.temp != null && hcForm.temp >= HC_HOT);
+  document.getElementById(prefix + 'hcList').innerHTML = HC_ITEMS.map(i =>
+    `<button class="hc-item ${hcForm.ok[i.k] ? 'on' : ''}" onclick="hcToggle('${i.k}')">
+       <span class="bx">${hcForm.ok[i.k] ? '✓' : ''}</span><span>${i.t}</span></button>`).join('');
+}
+function renderHealthAll() { renderHealthForm(''); renderHealthForm('ask_'); }
+function tempStep(d) {
+  if (hcForm.temp == null) hcForm.temp = 36.5;
+  else hcForm.temp = Math.round((hcForm.temp + d * 0.1) * 10) / 10;
+  hcForm.temp = Math.min(40, Math.max(34, hcForm.temp));
+  renderHealthAll();
+}
+function hcToggle(k) { hcForm.ok[k] = !hcForm.ok[k]; renderHealthAll(); }
+
+function writeHealth(key, label, after) {
+  if (!hcForm.noTemp && hcForm.temp == null) { showToast('体温を ＋／− で入れてください', true); return false; }
+  const health = { ok: {}, ts: Date.now() };
+  if (!hcForm.noTemp) health.temp = hcForm.temp;
+  HC_ITEMS.forEach(i => health.ok[i.k] = !!hcForm.ok[i.k]);
+  health.ng = hcIsNg(health);
+  dayRef(key).update({ health }, err => {
+    if (err) { showToast('通信エラー', true); return; }
+    if (health.ng) {
+      alert(`${label}\n${hcTempText(health)}\n\n⚠ 確認が必要です。\n食材にさわる前に、店長に伝えてください。`);
+    } else {
+      showToast(`${label}　${health.temp != null ? '🌡 ' + health.temp.toFixed(1) + '℃　' : ''}健康チェックOK`);
+    }
+    if (after) after();
+  });
+  return true;
+}
+function hcTempText(h) { return h.temp != null ? `体温 ${h.temp.toFixed(1)}℃` : '体温なし（マルコ）'; }
+function saveHealth() {
+  if (!selectedId) return;
+  const rec = todayData[selectedId] || {};
+  if (!rec.in) { showToast('先に出勤を打刻してください', true); return; }
+  writeHealth(selectedId, staffLabel(selectedId));
+}
+function staffLabel(key) {
+  const k = String(key);
+  const emp = STAFF.find(s => String(s.id) === k.split('_')[0]);
+  const suf = k.endsWith('_enya') ? '【本店】' : k.endsWith('_marco') ? '【マルコ】' : '';
+  return (emp ? emp.name : '') + suf;
+}
+function updateHealthArea(rec) {
+  const area = document.getElementById('healthArea');
+  const can = !!(selectedId && rec.in);
+  area.classList.toggle('locked', !can);
+  const st = document.getElementById('healthState');
+  if (!can) { st.textContent = ''; st.className = 'health-state'; if (!document.getElementById('healthAsk')) hcForm = { key:null, temp:null, ok:{}, noTemp:false }; return; }
+  hcLoad(selectedId, rec);
+  document.getElementById('hcHead').textContent = hcForm.noTemp ? '✓ 健康チェック' : '🌡 体温・健康チェック';
+  renderHealthForm('');
+  const h = rec.health;
+  st.textContent = !h ? '未記録' : h.ng ? '要確認' : '記録済み';
+  st.className = 'health-state ' + (!h ? 'none' : h.ng ? 'ng' : 'ok');
+}
+function renderHealthSummary() {
+  let done = 0, ng = 0, unset = 0;
+  for (const rec of Object.values(todayData)) {
+    if (!rec || !rec.in) continue;
+    if (!rec.health) unset++; else { done++; if (rec.health.ng) ng++; }
+  }
+  document.getElementById('hcSummary').innerHTML =
+    `本日の健康チェック　記録 <b>${done}</b>人・未記録 <b>${unset}</b>人` +
+    (ng ? `　<span class="ng">⚠ 要確認 ${ng}人</span>` : '');
+}
+
+// ── 出勤直後の健康チェック（そのあと賄いの確認へ進む） ─────
+let hcAskTimer = null;
+function showHealthAsk(empKey, label) {
+  closeHealthAsk();
+  hcForm = { key: empKey, temp: null, ok: {}, noTemp: isMarcoKey(empKey) };
+  const overlay = document.createElement('div');
+  overlay.id = 'healthAsk';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100;display:flex;align-items:center;justify-content:center;padding:12px';
+  overlay.innerHTML = `
+    <div class="health-area" style="margin:0;background:#1c2837;max-width:420px">
+      <div class="health-title"><b>${label}</b><span class="health-state none">${isMarcoKey(empKey) ? '健康チェック' : '体温・健康チェック'}</span></div>
+      <div class="temp-row" id="ask_tempRow">
+        <button class="temp-btn" onclick="tempStep(-1)">−</button>
+        <div class="temp-val empty" id="ask_tempVal">--.-<small>℃</small></div>
+        <button class="temp-btn" onclick="tempStep(1)">＋</button>
+      </div>
+      <div class="hc-list" id="ask_hcList"></div>
+      <button class="hc-save" onclick="answerHealth()">記録して次へ</button>
+      <button onclick="skipHealthAsk()"
+        style="display:block;margin:10px auto 0;background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit">
+        あとで記録する
+      </button>
+    </div>`;
+  overlay.dataset.key = String(empKey);
+  overlay.dataset.label = label;
+  document.body.appendChild(overlay);
+  renderHealthForm('ask_');
+  // 放置されても次の人が使えるよう60秒で閉じる（未記録のまま）
+  hcAskTimer = setTimeout(closeHealthAsk, 60000);
+}
+function closeHealthAsk() {
+  if (hcAskTimer) { clearTimeout(hcAskTimer); hcAskTimer = null; }
+  const el = document.getElementById('healthAsk');
+  if (el) el.remove();
+}
+function askKeyOf(el) { const raw = el.dataset.key; return /^\d+$/.test(raw) ? parseInt(raw) : raw; }
+function answerHealth() {
+  const el = document.getElementById('healthAsk');
+  if (!el) return;
+  const key = askKeyOf(el), label = el.dataset.label;
+  if (writeHealth(key, label, () => showMakanaiAsk(key, label))) closeHealthAsk();
+}
+function skipHealthAsk() {
+  const el = document.getElementById('healthAsk');
+  if (!el) return;
+  const key = askKeyOf(el), label = el.dataset.label;
+  closeHealthAsk();
+  showMakanaiAsk(key, label);
 }
 
 // ── 出勤直後の賄い確認（あり／なし／あとで） ─────────────
@@ -688,6 +889,7 @@ function renderMakanaiSummary() {
 // ── 今日の全員一覧 ────────────────────────────────────────
 function renderTodayList() {
   renderMakanaiSummary();
+  renderHealthSummary();
   // 通常スタッフ + 両店スタッフ(_enya/_marco)を展開してリスト化
   const displayList = [];
   for (const s of STAFF) {
@@ -732,6 +934,7 @@ function renderTodayList() {
       <div class="record-right">
         ${rec.in  ? `<span class="tc in">${rec.in}</span>` : ''}
         ${breaks.length ? brkChips : ''}
+        ${rec.health ? `<span class="tc hc ${rec.health.ng ? 'ng' : ''}">${rec.health.temp != null ? '🌡 ' + rec.health.temp.toFixed(1) : '✓ 健康'}${rec.health.ng ? ' ⚠' : ''}</span>` : ''}
         ${rec.makanai === true ? '<span class="tc mk">🍚 賄い</span>' : ''}
         ${rec.out ? `<span class="tc out">${rec.out}</span>` : onBreak ? '<span class="working-badge">休憩中</span>' : rec.in ? '<span class="working-badge">勤務中</span>' : ''}
         ${workStr ? `<span style="font-size:11px;color:#888">${workStr}</span>` : ''}
