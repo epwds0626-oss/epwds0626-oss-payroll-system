@@ -511,6 +511,8 @@ function punch(type) {
     : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
   const label = type === 'in' ? '出勤' : '退勤';
   const time  = nowHHMM();
+  // 出勤は「健康チェック → 賄いチェック」が終わってから記録する
+  if (type === 'in') { startInFlow(selectedId, `${emp.name}${storeSuffix}`); return; }
   // 退勤時は賄いの記録状況も確認に表示する
   let mkLine = '';
   if (type === 'out') {
@@ -531,9 +533,6 @@ function punch(type) {
     renderNameGrid();
     updateButtons();
     renderBreakChips();
-    // 出勤直後に賄いの有無をその場で選べるようにする
-    // 出勤直後に体温・健康チェック → 賄いの順でその場で記録できるようにする
-    if (type === 'in') showHealthAsk(punchedId, `${emp.name}${storeSuffix}`);
   });
 }
 
@@ -585,20 +584,25 @@ function tempStep(d) {
 }
 function hcToggle(k) { hcForm.ok[k] = !hcForm.ok[k]; renderHealthAll(); }
 
-function writeHealth(key, label, after) {
-  if (!hcForm.noTemp && hcForm.temp == null) { showToast('体温を ＋／− で入れてください', true); return false; }
+// 画面の入力から記録用のデータを作る（体温が未入力なら null）
+function buildHealth() {
+  if (!hcForm.noTemp && hcForm.temp == null) { showToast('体温を ＋／− で入れてください', true); return null; }
   const health = { ok: {}, ts: Date.now() };
   if (!hcForm.noTemp) health.temp = hcForm.temp;
   HC_ITEMS.forEach(i => health.ok[i.k] = !!hcForm.ok[i.k]);
   health.ng = hcIsNg(health);
+  return health;
+}
+function healthNgAlert(label, health) {
+  alert(`${label}\n${hcTempText(health)}\n\n⚠ 確認が必要です。\n食材にさわる前に、店長に伝えてください。`);
+}
+function writeHealth(key, label) {
+  const health = buildHealth();
+  if (!health) return false;
   dayRef(key).update({ health }, err => {
     if (err) { showToast('通信エラー', true); return; }
-    if (health.ng) {
-      alert(`${label}\n${hcTempText(health)}\n\n⚠ 確認が必要です。\n食材にさわる前に、店長に伝えてください。`);
-    } else {
-      showToast(`${label}　${health.temp != null ? '🌡 ' + health.temp.toFixed(1) + '℃　' : ''}健康チェックOK`);
-    }
-    if (after) after();
+    if (health.ng) healthNgAlert(label, health);
+    else showToast(`${label}　${health.temp != null ? '🌡 ' + health.temp.toFixed(1) + '℃　' : ''}健康チェックOK`);
   });
   return true;
 }
@@ -620,7 +624,7 @@ function updateHealthArea(rec) {
   const can = !!(selectedId && rec.in);
   area.classList.toggle('locked', !can);
   const st = document.getElementById('healthState');
-  if (!can) { st.textContent = ''; st.className = 'health-state'; if (!document.getElementById('healthAsk')) hcForm = { key:null, temp:null, ok:{}, noTemp:false }; return; }
+  if (!can) { st.textContent = ''; st.className = 'health-state'; if (!inFlow) { hcForm = { key:null, temp:null, ok:{}, noTemp:false }; renderHealthForm(''); document.getElementById('hcHead').textContent = '🌡 体温・健康チェック'; } return; }
   hcLoad(selectedId, rec);
   document.getElementById('hcHead').textContent = hcForm.noTemp ? '✓ 健康チェック' : '🌡 体温・健康チェック';
   renderHealthForm('');
@@ -639,98 +643,106 @@ function renderHealthSummary() {
     (ng ? `　<span class="ng">⚠ 要確認 ${ng}人</span>` : '');
 }
 
-// ── 出勤直後の健康チェック（そのあと賄いの確認へ進む） ─────
-let hcAskTimer = null;
-function showHealthAsk(empKey, label) {
-  closeHealthAsk();
-  hcForm = { key: empKey, temp: null, ok: {}, noTemp: isMarcoKey(empKey) };
-  const overlay = document.createElement('div');
-  overlay.id = 'healthAsk';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100;display:flex;align-items:center;justify-content:center;padding:12px';
-  overlay.innerHTML = `
-    <div class="health-area" style="margin:0;background:#1c2837;max-width:420px">
-      <div class="health-title"><b>${label}</b><span class="health-state none">${isMarcoKey(empKey) ? '健康チェック' : '体温・健康チェック'}</span></div>
+// ── 出勤の流れ：①健康チェック → ②賄いチェック → ③出勤を記録 ─────
+// 2つのチェックが終わるまで出勤は記録しない。出勤時刻は「出勤」を押した時刻。
+let inFlow = null;      // { key, label, time, ts, health }
+let inFlowTimer = null;
+const FLOW_BOX = 'background:#1c2837;border:1px solid #2a3a4a;border-radius:16px;padding:18px;width:100%;max-width:420px';
+const CANCEL_BTN = 'display:block;margin:12px auto 0;background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit';
+
+function flowOverlay(html) {
+  closeFlowOverlay();
+  const o = document.createElement('div');
+  o.id = 'inFlowAsk';
+  o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:100;display:flex;align-items:center;justify-content:center;padding:12px';
+  o.innerHTML = html;
+  document.body.appendChild(o);
+  // 放置されたら出勤せずに閉じる（次の人が使えるように）
+  if (inFlowTimer) clearTimeout(inFlowTimer);
+  inFlowTimer = setTimeout(() => cancelInFlow('時間切れ'), 180000);
+}
+function closeFlowOverlay() {
+  const el = document.getElementById('inFlowAsk');
+  if (el) el.remove();
+}
+function flowHead(step) {
+  const steps = ['健康チェック', '賄いチェック', '出勤'];
+  return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <b style="font-size:15px">${inFlow.label}</b>
+      <span style="font-size:12px;color:#9fb3c8">出勤 ${inFlow.time}</span></div>
+    <div style="display:flex;gap:4px;margin-bottom:14px">${steps.map((t, n) =>
+      `<span style="flex:1;text-align:center;font-size:11px;font-weight:700;padding:5px 0;border-radius:6px;${
+        n < step ? 'background:#183226;color:#2ecc71' : n === step ? 'background:#e8a020;color:#1a1a1a' : 'background:#243040;color:#667'}">${n + 1}. ${t}</span>`).join('')}</div>`;
+}
+function startInFlow(key, label) {
+  inFlow = { key, label, time: nowHHMM(), ts: Date.now(), health: null };
+  hcForm = { key, temp: null, ok: {}, noTemp: isMarcoKey(key) };
+  showFlowHealth();
+}
+function showFlowHealth() {
+  flowOverlay(`
+    <div class="health-area" style="margin:0;${FLOW_BOX}">
+      ${flowHead(0)}
       <div class="temp-row" id="ask_tempRow">
         <button class="temp-btn" onclick="tempStep(-1)">−</button>
         <div class="temp-val empty" id="ask_tempVal">--.-<small>℃</small></div>
         <button class="temp-btn" onclick="tempStep(1)">＋</button>
       </div>
       <div class="hc-list" id="ask_hcList"></div>
-      <button class="hc-save" onclick="answerHealth()">記録して次へ</button>
-      <button onclick="skipHealthAsk()"
-        style="display:block;margin:10px auto 0;background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit">
-        あとで記録する
-      </button>
-    </div>`;
-  overlay.dataset.key = String(empKey);
-  overlay.dataset.label = label;
-  document.body.appendChild(overlay);
+      <button class="hc-save" onclick="flowHealthNext()">次へ（賄いチェック）</button>
+      <button onclick="cancelInFlow()" style="${CANCEL_BTN}">出勤をやめる</button>
+    </div>`);
   renderHealthForm('ask_');
-  // 放置されても次の人が使えるよう60秒で閉じる（未記録のまま）
-  hcAskTimer = setTimeout(closeHealthAsk, 60000);
 }
-function closeHealthAsk() {
-  if (hcAskTimer) { clearTimeout(hcAskTimer); hcAskTimer = null; }
-  const el = document.getElementById('healthAsk');
-  if (el) el.remove();
+function flowHealthNext() {
+  if (!inFlow) return;
+  const health = buildHealth();
+  if (!health) return;
+  inFlow.health = health;
+  if (health.ng) healthNgAlert(inFlow.label, health);
+  showFlowMakanai();
 }
-function askKeyOf(el) { const raw = el.dataset.key; return /^\d+$/.test(raw) ? parseInt(raw) : raw; }
-function answerHealth() {
-  const el = document.getElementById('healthAsk');
-  if (!el) return;
-  const key = askKeyOf(el), label = el.dataset.label;
-  if (writeHealth(key, label, () => showMakanaiAsk(key, label))) closeHealthAsk();
-}
-function skipHealthAsk() {
-  const el = document.getElementById('healthAsk');
-  if (!el) return;
-  const key = askKeyOf(el), label = el.dataset.label;
-  closeHealthAsk();
-  showMakanaiAsk(key, label);
-}
-
-// ── 出勤直後の賄い確認（あり／なし／あとで） ─────────────
-let mkAskTimer = null;
-function showMakanaiAsk(empKey, label) {
-  closeMakanaiAsk();
-  const overlay = document.createElement('div');
-  overlay.id = 'makanaiAsk';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:100;display:flex;align-items:center;justify-content:center';
-  overlay.innerHTML = `
-    <div style="background:#1c2837;border:1px solid #2a3a4a;border-radius:16px;padding:24px;width:300px;text-align:center">
-      <div style="font-size:15px;font-weight:700;margin-bottom:6px">${label}</div>
-      <div style="font-size:13px;color:#ccc;margin-bottom:18px">今日、賄いを食べますか？</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
-        <button class="mk-btn on-yes" onclick="answerMakanai(true)">🍚 あり</button>
-        <button class="mk-btn on-no"  onclick="answerMakanai(false)">なし</button>
+function showFlowMakanai() {
+  flowOverlay(`
+    <div style="${FLOW_BOX};text-align:center">
+      ${flowHead(1)}
+      <div style="font-size:14px;color:#ddd;margin-bottom:16px">今日、賄いを食べますか？</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <button class="mk-btn on-yes" style="padding:18px 8px;font-size:16px" onclick="finishInFlow(true)">🍚 あり</button>
+        <button class="mk-btn on-no"  style="padding:18px 8px;font-size:16px" onclick="finishInFlow(false)">なし</button>
       </div>
-      <button onclick="closeMakanaiAsk()"
-        style="background:none;border:1px solid #444;border-radius:8px;padding:8px 20px;color:#888;font-size:12px;cursor:pointer;font-family:inherit">
-        あとで決める
-      </button>
-    </div>`;
-  overlay.dataset.key = String(empKey);
-  overlay.dataset.label = label;
-  document.body.appendChild(overlay);
-  // 放置されても次の人が使えるよう20秒で閉じる（未記録のまま）
-  mkAskTimer = setTimeout(closeMakanaiAsk, 20000);
+      <button onclick="showFlowHealth()" style="${CANCEL_BTN}">← 健康チェックに戻る</button>
+      <button onclick="cancelInFlow()" style="${CANCEL_BTN};margin-top:8px">出勤をやめる</button>
+    </div>`);
 }
-function closeMakanaiAsk() {
-  if (mkAskTimer) { clearTimeout(mkAskTimer); mkAskTimer = null; }
-  const el = document.getElementById('makanaiAsk');
-  if (el) el.remove();
-}
-function answerMakanai(val) {
-  const el = document.getElementById('makanaiAsk');
-  if (!el) return;
-  const raw   = el.dataset.key;
-  const key   = /^\d+$/.test(raw) ? parseInt(raw) : raw;
-  const label = el.dataset.label;
-  closeMakanaiAsk();
-  dayRef(key).update({ makanai: val, makanaiTs: Date.now() }, err => {
-    if (err) { showToast('通信エラー', true); return; }
-    showToast(`${label}　${val ? '🍚 賄い あり' : '賄い なし'}`);
+// ③ 2つのチェックと出勤をまとめて記録する
+function finishInFlow(makanai) {
+  if (!inFlow || !inFlow.health) return;
+  const f = inFlow;
+  if ((todayData[f.key] || {}).in) {   // 別の端末で先に出勤済み
+    endInFlow(); showToast('すでに出勤が記録されています', true); return;
+  }
+  endInFlow();
+  dayRef(f.key).update({ in: f.time, inTs: f.ts, health: f.health, makanai, makanaiTs: Date.now() }, err => {
+    if (err) { showToast('通信エラー：出勤は記録されていません', true); return; }
+    showToast(`${f.label}　出勤：${f.time}　${makanai ? '🍚 賄い あり' : '賄い なし'}`);
+    if (String(selectedId) === String(f.key)) selectedId = null;
+    renderNameGrid();
+    updateButtons();
+    renderBreakChips();
   });
+}
+function endInFlow() {
+  if (inFlowTimer) { clearTimeout(inFlowTimer); inFlowTimer = null; }
+  closeFlowOverlay();
+  inFlow = null;
+  hcForm = { key:null, temp:null, ok:{}, noTemp:false };
+}
+function cancelInFlow(reason) {
+  if (!inFlow) return;
+  endInFlow();
+  showToast(`${reason ? reason + '：' : ''}出勤は記録されていません`, true);
+  updateButtons();
 }
 
 // ── 賄い：あり／なし ─────────────────────────────────────
