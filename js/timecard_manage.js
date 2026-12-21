@@ -28,12 +28,19 @@ function tcmDates(year, month) {
 }
 
 // スタッフ1人分の date→rec マップ（期間内のみ）
-function tcmEmpMap(empId, year, month) {
+// 店舗フィルタ中は、その店で働いた日だけを残す（他店で働いた日は数えない）
+function tcmEmpMap(empId, year, month, storeFilter) {
   const map = {};
   for (const d of getExtendedDailyList(empId, year, month, true)) {
-    if (isInPayPeriod(d.date, year, month)) map[d.date] = d;
+    if (!isInPayPeriod(d.date, year, month)) continue;
+    if (storeFilter && storeFilter !== '全店' && dayStoreOf(empId, d) !== storeFilter) continue;
+    map[d.date] = d;
   }
   return map;
+}
+// 店舗フィルタに出す行か：所属店が同じ、またはその店で働いた日がある
+function tcmShowRow(emp, map) {
+  return _tcmStore === '全店' || tcmRowStore(emp) === _tcmStore || Object.keys(map).length > 0;
 }
 
 // 打刻漏れ判定（出勤のみ・退勤のみ）
@@ -50,9 +57,9 @@ function renderTimecardManage(year, month) {
 
   // 行データを先に構築
   let rows = activeEmployeesExpanded()
-    .filter(emp => _tcmStore === '全店' || tcmRowStore(emp) === _tcmStore)
-    .map(emp => {
-      const map = tcmEmpMap(emp.id, year, month);
+    .map(emp => ({ emp, map: tcmEmpMap(emp.id, year, month, _tcmStore) }))
+    .filter(({ emp, map }) => tcmShowRow(emp, map))
+    .map(({ emp, map }) => {
       let days = 0, actual = 0, ot = 0, midnight = 0, miss = 0, paid = 0, mk = 0;
       for (const d of dates) {
         if (getMakanai(emp.id, d) === true) mk++;
@@ -130,13 +137,16 @@ function renderTimecardManage(year, month) {
           <div style="font-size:9px;color:#c0392b">${rec.punchIn ? '退勤なし' : '出勤なし'}</div></td>`;
       }
       const brMins = rec.breakMins || (rec.breaks || []).reduce((s, b) => s + (b.minutes || 0), 0);
+      // 所属店と違う店で働いた日に印を付ける
+      const dSt = dayStoreOf(emp.id, rec, emp);
+      const stMark = dSt !== tcmRowStore(emp) ? `<span title="${dSt}で勤務" style="font-size:9px;font-weight:700;color:#fff;background:${dSt==='マルコ'?'#1e8449':'#c47d0a'};border-radius:3px;padding:0 3px;margin-left:2px">${dSt==='マルコ'?'マ':'本'}</span>` : '';
       if (_tcmMode === 'compact') {
         return `<td ${click} style="cursor:pointer;background:${bg};padding:3px 4px;text-align:center">
-          <span style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}</span>
+          <span style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}</span>${stMark}
           ${(rec.dailyOT||0)>0?'<span style="color:#c0392b;font-size:9px">残</span>':''}${(rec.midnight||0)>0?'<span style="color:#8e44ad;font-size:9px">深</span>':''}${mkMark}</td>`;
       }
       return `<td ${click}>
-        <div style="font-size:10px;color:#374151;white-space:nowrap">${rec.punchIn||'--'}–${rec.punchOut||'--'}</div>
+        <div style="font-size:10px;color:#374151;white-space:nowrap">${rec.punchIn||'--'}–${rec.punchOut||'--'}${stMark}</div>
         ${brMins?`<div style="font-size:9px;color:#9ca3af">休${Math.round(brMins)}m</div>`:''}
         <div style="font-size:11px;font-weight:700;color:#1a5fa0">${hm(rec.actual)}${mkMark}</div>
         ${(rec.dailyOT||0)>0?`<div style="font-size:9px;color:#c0392b;font-weight:700">残 ${hm(rec.dailyOT)}</div>`:''}
@@ -245,8 +255,8 @@ function exportTimecardManageCSV(year, month) {
   const rowsCsv = [];
   const r2 = v => Math.round((v || 0) * 100) / 100;
   for (const emp of activeEmployeesExpanded()) {
-    if (_tcmStore !== '全店' && tcmRowStore(emp) !== _tcmStore) continue;
-    const map = tcmEmpMap(emp.id, year, month);
+    const map = tcmEmpMap(emp.id, year, month, _tcmStore);
+    if (!tcmShowRow(emp, map)) continue;
     for (const d of dates) {
       const r  = map[d];
       const mk = getMakanai(emp.id, d);
@@ -256,7 +266,7 @@ function exportTimecardManageCSV(year, month) {
       while (brs.length < 3) brs.push({});
       const brMins = r.breakMins || (r.breaks || []).reduce((s, b) => s + (b.minutes || 0), 0);
       rowsCsv.push([
-        emp.name, tcmRowStore(emp), d.replace(/-/g,'/'), DOW_NAMES[new Date(d).getDay()],
+        emp.name, dayStoreOf(emp.id, r, emp), d.replace(/-/g,'/'), DOW_NAMES[new Date(d).getDay()],
         r.punchIn || '',
         brs[0].start || '', brs[0].end || '',
         brs[1].start || '', brs[1].end || '',

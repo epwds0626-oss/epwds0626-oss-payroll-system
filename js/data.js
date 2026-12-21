@@ -642,6 +642,33 @@ function getBaseId(empId) {
   return parseInt(String(empId).replace('_enya','').replace('_marco',''));
 }
 // 両店スタッフを本店・マルコの2行に展開した一覧を返す（勤怠入力・週次・月次など店舗別ページ専用）
+// 【追加 R8.12.21】その日にどちらの店で働いたか
+// 両店スタッフ：キー末尾（_enya/_marco）で決まる
+// それ以外：打刻キオスクが記録した store（'本店'/'マルコ'）。無ければ所属店
+function dayStoreOf(empId, d, emp) {
+  const k = String(empId);
+  if (k.includes('_marco')) return 'マルコ';
+  if (k.includes('_enya'))  return '本店';
+  if (d && (d.store === '本店' || d.store === 'マルコ')) return d.store;
+  const e = emp || (employees || []).find(x => String(x.id) === k);
+  return e && e.store === 'マルコ' ? 'マルコ' : '本店';
+}
+// 店ごとの実働集計（給与計算期間内）。{ 本店:{days,actual,midnight,holiday}, マルコ:{…} }
+// 給与額は店で変わらないので、人件費の店舗配分・インセンティブ按分・店舗別の実働表示に使う
+function getMonthStoreSplit(emp, year, month) {
+  const { startDate, endDate } = getPayPeriod(year, month);
+  const out = { '本店': { days:0, actual:0, midnight:0, holiday:0 }, 'マルコ': { days:0, actual:0, midnight:0, holiday:0 } };
+  for (const d of getExtendedDailyList(emp.id, year, month, true)) {
+    if (d.date < startDate || d.date > endDate) continue;
+    const st = out[dayStoreOf(emp.id, d, emp)];
+    if ((d.actual || 0) > 0) st.days++;
+    st.actual   += d.actual || 0;
+    st.midnight += d.midnight || 0;
+    st.holiday  += (d.holidayLegal || 0) + (d.holidayNonLegal || 0);
+  }
+  return out;
+}
+
 function activeEmployeesExpanded() {
   const list = [];
   for (const e of activeEmployees()) {
@@ -1278,16 +1305,30 @@ function getExtendedDailyList(empId, year, month, noMerge) {
     // 優先順位: payroll/attendance の既存レコード（手動編集・取込済み）＞ ライブ打刻。
     // 既にその日付のレコードがある場合は追加しない（二重計上防止）。
     // 両店スタッフはキオスクが素の数値IDで打刻するため baseId で参照する。
+    // 【修正 R8.12.21】キオスクは両店スタッフを _enya/_marco キーで打刻する。
+    // 合算表示（給与計算）では両方の店のライブ打刻を読み、同じ日にあれば実働を足す。
     {
-      const liveKey  = bothStore ? baseId : empId;
-      const liveData = (timecardLive[ym] && (timecardLive[ym][liveKey] || timecardLive[ym][String(liveKey)])) || {};
-      for (const [date, rec] of Object.entries(liveData)) {
-        const d = new Date(date);
-        if (d < rangeStart || d > rangeEnd) continue;
-        if (!rec || !rec.in) continue;
-        if (rec.in === rec.out) continue; // 無効データ
-        if (list.findIndex(r => r.date === date) !== -1) continue;
-        list.push({ date, ...recomputeRec({ ...rec, source: 'timecard', _live: true }, date) });
+      const liveKeys = bothStore ? [empId, partnerKey, baseId] : [empId];
+      const byDate = {};
+      for (const lk of liveKeys) {
+        const liveData = (timecardLive[ym] && (timecardLive[ym][lk] || timecardLive[ym][String(lk)])) || {};
+        for (const [date, rec] of Object.entries(liveData)) {
+          const d = new Date(date);
+          if (d < rangeStart || d > rangeEnd) continue;
+          if (!rec || !rec.in) continue;
+          if (rec.in === rec.out) continue; // 無効データ
+          if (list.findIndex(r => r.date === date) !== -1) continue;
+          (byDate[date] = byDate[date] || []).push(recomputeRec({ ...rec, source: 'timecard', _live: true }, date));
+        }
+      }
+      for (const [date, recs] of Object.entries(byDate)) {
+        if (recs.length === 1) { list.push({ date, ...recs[0] }); continue; }
+        const aM = recs.reduce((s, r) => s + Math.round((r.actual || 0) * 60), 0);
+        const nM = recs.reduce((s, r) => s + Math.round((r.midnight || 0) * 60), 0);
+        const otM = Math.max(0, aM - 480);
+        list.push({ date, actual: aM / 60, dailyOT: otM / 60, midnight: nM / 60, midnightOT: Math.min(nM, otM) / 60,
+          breaks: recs.flatMap(r => r.breaks || []), breakMins: recs.reduce((s, r) => s + (r.breakMins || 0), 0),
+          punchIn: recs[0].punchIn, punchOut: recs[recs.length - 1].punchOut, source: 'timecard', _live: true, _merged: true });
       }
     }
   }

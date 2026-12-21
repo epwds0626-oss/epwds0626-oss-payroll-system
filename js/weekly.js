@@ -257,11 +257,27 @@ function renderMonthly(year, month) {
 
 function exportMonthlyCSV(year, month) {
   const header = ['No','氏名','雇用区分','出勤日数','有給日数','欠勤日数','実働(h)','週残業(h)','深夜(h)','休日(h)'];
-  const rows = activeEmployeesExpanded().map(emp => {
-    // noMerge=true：両店スタッフの行はその店舗の実働のみ（インセンティブ按分の元データ）
+  // 【R8.12.21】全員「氏名【本店】／氏名【マルコ】」の店ごとの行で出す（実際に働いた店の実働）。
+  // WCSAのインセンティブ按分はこの行の店名で、その店の実働だけを使う。
+  const r2 = v => Math.round((v || 0) * 100) / 100;
+  const rows = [];
+  for (const emp of activeEmployeesExpanded()) {
     const s = getMonthSummary(emp.id, year, month, true);
-    return [emp.id, emp.name, emp.type, s.workDays, s.paidDays, s.absentDays, s.totalActual, s.monthOT, s.monthMidnight, s.monthHoliday];
-  });
+    if (String(emp.id).includes('_')) {   // 両店スタッフ（キーで店が分かれている）
+      rows.push([emp.id, emp.name, emp.type, s.workDays, s.paidDays, s.absentDays, s.totalActual, s.monthOT, s.monthMidnight, s.monthHoliday]);
+      continue;
+    }
+    const sp = getMonthStoreSplit(emp, year, month);
+    const home = emp.store === 'マルコ' ? 'マルコ' : '本店';
+    const other = home === '本店' ? 'マルコ' : '本店';
+    // 所属店の行：有給・欠勤・週残業（人ごとの値）はこちらに載せる
+    rows.push([emp.id, `${emp.name}【${home}】`, emp.type, sp[home].days, s.paidDays, s.absentDays,
+      r2(sp[home].actual), s.monthOT, r2(sp[home].midnight), r2(sp[home].holiday)]);
+    if (sp[other].days > 0 || sp[other].actual > 0) {
+      rows.push([emp.id, `${emp.name}【${other}】`, emp.type, sp[other].days, 0, 0,
+        r2(sp[other].actual), 0, r2(sp[other].midnight), r2(sp[other].holiday)]);
+    }
+  }
   const csv = [header,...rows].map(r=>r.join(',')).join('\n');
   dlFile(`月次勤怠_${year}年${month}月.csv`, csv, 'text/csv');
 }

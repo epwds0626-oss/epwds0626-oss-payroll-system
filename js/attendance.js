@@ -107,6 +107,12 @@ function openPunchEditor(empId, dateStr, dy, dm) {
         <label style="font-size:12px;width:40px">退勤</label>
         <input type="time" id="pe_out" value="${rec.punchOut||''}" style="${timeStyle}">
       </div>
+      ${String(empId).includes('_') ? '' : `<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <label style="font-size:12px;width:40px">勤務店</label>
+        <select id="pe_store" style="${timeStyle}">
+          ${['本店','マルコ'].map(st => `<option ${dayStoreOf(empId, rec) === st ? 'selected' : ''}>${st}</option>`).join('')}
+        </select>
+      </div>`}
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
         <label style="font-size:12px;width:40px">賄い</label>
         <select id="pe_makanai" style="${timeStyle}">
@@ -170,8 +176,10 @@ function savePunchEditor(empId, dateStr, dy, dm) {
     }
   }
   const existing = attendance[ym][empId][dateStr] || {};
+  const storeSel = document.getElementById('pe_store');
   const updated  = {
     ...existing,
+    ...(storeSel ? { store: storeSel.value } : {}),   // その日に働いた店（両店スタッフはキーで決まるので持たない）
     punchIn, punchOut, breaks,
     // 0-falsy問題対応：計算結果をそのまま保存（旧実装の actual||existing.actual は0を保存できなかった）
     actual:   actual,

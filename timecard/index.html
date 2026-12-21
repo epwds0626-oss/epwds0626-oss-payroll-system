@@ -330,6 +330,25 @@ const BREAK_LABELS = {
 };
 
 // ── 両店スタッフ判定 ──────────────────────────────────────
+// ── 勤務店舗（全員、出勤のときに本店／マルコを選ぶ）─────────────
+// 両店スタッフ：キー末尾 _enya/_marco で店を分ける（従来どおり）
+// それ以外：キーは数値IDのまま、その日の記録に store:'本店'|'マルコ' を残す
+let selStore = null;   // 選んだ人（両店以外）のこの日の勤務店舗
+function homeStore(id) {
+  const s = STAFF.find(s => String(s.id) === String(id).split('_')[0]);
+  return s && s.store === 'マルコ' ? 'マルコ' : '本店';
+}
+function storeOfKey(key) {
+  const k = String(key);
+  if (k.endsWith('_marco')) return 'マルコ';
+  if (k.endsWith('_enya'))  return '本店';
+  const rec = todayData[key] || todayData[k] || {};
+  if (rec.store) return rec.store;
+  if (String(selectedId) === k && selStore) return selStore;
+  return homeStore(k);
+}
+function selSuffix() { return selectedId === null ? '' : `【${storeOfKey(selectedId)}】`; }
+
 function isBothStore(id) {
   const s = STAFF.find(s => s.id === id || s.id === String(id));
   return s && s.store === '両店';
@@ -410,6 +429,7 @@ function selectStaff(id) {
   const baseId = typeof selectedId === 'string' ? parseInt(selectedId) : selectedId;
   if (baseId === id) {
     selectedId = null;
+    selStore = null;
     renderNameGrid();
     updateButtons();
     renderBreakChips();
@@ -420,8 +440,15 @@ function selectStaff(id) {
     showStoreSelectUI(id);
     return;
   }
+  // 今日すでに出勤している人は、その日の店のまま選ぶ
+  const recToday = todayData[id] || todayData[String(id)] || {};
+  if (!recToday.in) {
+    showStoreSelectUI(id);
+    return;
+  }
 
   selectedId = id;
+  selStore = recToday.store || homeStore(id);
   renderNameGrid();
   updateButtons();
   renderBreakChips();
@@ -443,7 +470,7 @@ function showStoreSelectUI(id) {
   overlay.innerHTML = `
     <div style="background:#1c2837;border:1px solid #2a3a4a;border-radius:16px;padding:24px;width:280px;text-align:center">
       <div style="font-size:15px;font-weight:700;margin-bottom:6px">${s.name}</div>
-      <div style="font-size:12px;color:#888;margin-bottom:20px">打刻する店舗を選んでください</div>
+      <div style="font-size:12px;color:#888;margin-bottom:20px">今日はどちらで働きますか？</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
         <button onclick="selectBothStore(${id},'enya')"
           style="background:linear-gradient(135deg,#e8a020,#c47d0a);border:none;border-radius:12px;
@@ -468,7 +495,8 @@ function showStoreSelectUI(id) {
 
 function selectBothStore(id, store) {
   document.getElementById('storeSelectOverlay').remove();
-  selectedId = `${id}_${store === 'enya' ? 'enya' : 'marco'}`;
+  selStore = store === 'enya' ? '本店' : 'マルコ';
+  selectedId = isBothStore(id) ? `${id}_${store === 'enya' ? 'enya' : 'marco'}` : id;
   renderNameGrid();
   updateButtons();
   renderBreakChips();
@@ -534,8 +562,7 @@ function punch(type) {
   const baseId = typeof selectedId === 'string' && selectedId.includes('_')
     ? parseInt(selectedId) : selectedId;
   const emp   = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
-  const storeSuffix = typeof selectedId === 'string' && selectedId.includes('_enya') ? '【本店】'
-    : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
+  const storeSuffix = selSuffix();
   const label = type === 'in' ? '出勤' : '退勤';
   const time  = nowHHMM();
   // 出勤：体温・健康チェック・賄いと一緒にまとめて記録する
@@ -556,7 +583,7 @@ function punch(type) {
   dayRef(punchedId).update({ [type]: time, [`${type}Ts`]: Date.now() }, err => {
     if (err) { showToast('通信エラー', true); return; }
     showToast(`${emp.name}${storeSuffix}　${label}：${time}`);
-    selectedId = null;
+    selectedId = null; selStore = null;
     renderNameGrid();
     updateButtons();
     renderBreakChips();
@@ -571,9 +598,11 @@ function punchIn(label, time) {
   const health = buildHealth();
   if (!health) return;
   const makanai = preMakanai();
-  dayRef(key).update({ in: time, inTs: Date.now(), health, makanai, makanaiTs: Date.now() }, err => {
+  const store = storeOfKey(key);
+  dayRef(key).update({ in: time, inTs: Date.now(), store, health, makanai, makanaiTs: Date.now() }, err => {
     if (err) { showToast('通信エラー：出勤は記録されていません', true); return; }
     selectedId = null;
+    selStore = null;
     preMk = { key:null, val:undefined };
     renderNameGrid();
     updateButtons();
@@ -600,9 +629,7 @@ function isMarcoKey(key) {
   const k = String(key);
   const emp = STAFF.find(s => String(s.id) === k.split('_')[0]) || {};
   if (TEMP_AT_HONTEN.some(n => (emp.name || '').includes(n))) return false;
-  if (k.endsWith('_marco')) return true;
-  if (k.endsWith('_enya')) return false;
-  return (emp.store || '') === 'マルコ';
+  return storeOfKey(key) === 'マルコ';   // その日に働く店で決める
 }
 
 function hcIsNg(h) {
@@ -679,8 +706,7 @@ function saveHealth() {
 function staffLabel(key) {
   const k = String(key);
   const emp = STAFF.find(s => String(s.id) === k.split('_')[0]);
-  const suf = k.endsWith('_enya') ? '【本店】' : k.endsWith('_marco') ? '【マルコ】' : '';
-  return (emp ? emp.name : '') + suf;
+  return (emp ? emp.name : '') + `【${storeOfKey(key)}】`;
 }
 function updateHealthArea(rec) {
   const area = document.getElementById('healthArea');
@@ -749,8 +775,7 @@ function setMakanai(val) {
   const baseId = typeof selectedId === 'string' && selectedId.includes('_')
     ? parseInt(selectedId) : selectedId;
   const emp = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
-  const storeSuffix = typeof selectedId === 'string' && selectedId.includes('_enya') ? '【本店】'
-    : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
+  const storeSuffix = selSuffix();
   const label = val ? '🍚 賄い あり' : '賄い なし';
   dayRef(selectedId).update({ makanai: val, makanaiTs: Date.now() }, err => {
     if (err) { showToast('通信エラー', true); return; }
@@ -764,8 +789,7 @@ function breakStart(type) {
   const baseId = typeof selectedId === 'string' && selectedId.includes('_')
     ? parseInt(selectedId) : selectedId;
   const emp  = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
-  const storeSuffix = typeof selectedId === 'string' && selectedId.includes('_enya') ? '【本店】'
-    : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
+  const storeSuffix = selSuffix();
   const lbl  = BREAK_LABELS[type];
   const time = nowHHMM();
   if (!confirm(`${emp.name}${storeSuffix}\n${lbl.icon} ${lbl.name}休憩 開始：${time}\n\nよろしいですか？`)) return;
@@ -787,8 +811,7 @@ function breakEnd() {
   const baseId = typeof selectedId === 'string' && selectedId.includes('_')
     ? parseInt(selectedId) : selectedId;
   const emp  = STAFF.find(s => s.id === baseId || s.id === parseInt(baseId));
-  const storeSuffix = typeof selectedId === 'string' && selectedId.includes('_enya') ? '【本店】'
-    : typeof selectedId === 'string' && selectedId.includes('_marco') ? '【マルコ】' : '';
+  const storeSuffix = selSuffix();
   const time = nowHHMM();
 
   dayRef(selectedId).once('value', snap => {
@@ -877,8 +900,7 @@ function renderMakanaiSummary() {
     if (rec.makanai === true) {
       yes++;
       const k = String(key);
-      const store = k.endsWith('_marco') ? 'マルコ' : k.endsWith('_enya') ? '本店'
-        : ((STAFF.find(s => String(s.id) === k) || {}).store || '');
+      const store = storeOfKey(key);
       if (store === 'マルコ') marco++; else enya++;
     } else if (rec.makanai === false) no++;
     else unset++;
@@ -909,7 +931,7 @@ function renderTodayList() {
     } else {
       if (todayData[s.id] || todayData[String(s.id)]) {
         const key = todayData[s.id] ? s.id : String(s.id);
-        displayList.push({ key, name: s.name, label: s.name });
+        displayList.push({ key, name: s.name, label: `${s.name}【${storeOfKey(key)}】` });
       }
     }
   }

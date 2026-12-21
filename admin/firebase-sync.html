@@ -704,6 +704,7 @@ async function importToPayroll() {
         breakMins:  breakMins,
         breakCount: breaks.filter(b=>b.end).length,
         breaks:     breaks,
+        store:      rec.store === 'マルコ' ? 'マルコ' : rec.store === '本店' ? '本店' : (s.store === 'マルコ' ? 'マルコ' : '本店'),
         source:     'timecard',
       };
 
