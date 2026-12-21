@@ -232,7 +232,7 @@ body {
   </div>
   <div class="hc-list" id="hcList"></div>
   <button class="hc-save" onclick="saveHealth()">健康チェックを記録する</button>
-  <div class="hc-note">37.5℃以上、またはチェックが付かない項目があるときは、食材にさわる前に店長に伝えてください。マルコは体温計がないため、チェックだけを記録します。</div>
+  <div class="hc-note">37.5℃以上、またはチェックが付かない項目があるときは、食材にさわる前に店長に伝えてください。マルコの人は体温計がないため、チェックだけを記録します（圷さんは本店で体温も測ります）。</div>
 </div>
 
 <!-- 賄いエリア（出勤後〜当日中に記録・変更できる） -->
@@ -548,11 +548,15 @@ const HC_HOT = 37.5;
 let hcForm = { key:null, temp:null, ok:{}, noTemp:false };   // 画面上の入力中の値
 
 // マルコには体温計がないので、マルコで働く人は体温なし（チェックだけ）
+// ただし本店で打刻する社員（圷さん）は体温も測る
+const TEMP_AT_HONTEN = ['圷'];
 function isMarcoKey(key) {
   const k = String(key);
+  const emp = STAFF.find(s => String(s.id) === k.split('_')[0]) || {};
+  if (TEMP_AT_HONTEN.some(n => (emp.name || '').includes(n))) return false;
   if (k.endsWith('_marco')) return true;
   if (k.endsWith('_enya')) return false;
-  return ((STAFF.find(s => String(s.id) === k) || {}).store || '') === 'マルコ';
+  return (emp.store || '') === 'マルコ';
 }
 
 function hcIsNg(h) {
