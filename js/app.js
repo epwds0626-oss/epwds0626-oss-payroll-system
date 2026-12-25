@@ -326,7 +326,7 @@ function renderEmployees() {
             const koyo   = emp.koyo==='加入'   ? fx('koyoFixed', calcKoyoHoken(baseForCalc)) : 0;
             const chutai = (emp.chutaikyo==='加入') ? (emp.chutaikyoAmount||0) : 0;
             const jumin  = emp.juminzei||0;
-            const income = emp.type==='業務委託' ? 0 : fx('incomeTaxFixed', calcIncomeTax(baseForCalc - (emp.commute||0) - kenpo - kosei - shienkin - koyo, emp.dependents||0, emp.tax||'甲'));
+            const income = emp.type==='業務委託' ? 0 : fx('incomeTaxFixed', calcIncomeTax(baseForCalc - (emp.commute||0) - kenpo - kosei - shienkin - koyo, emp.dependents||0, emp.tax||'甲', _cym[0], _cym[1]));
             const total  = kenpo + kosei + shienkin + koyo + chutai + jumin + income;
             const hyojunLabel = emp.hyojunHoshu > 0 ? `（標準報酬 ¥${emp.hyojunHoshu.toLocaleString()}）` : '';
 
