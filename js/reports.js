@@ -456,25 +456,35 @@ function buildWageLedgerHTML(year, month, emps) {
   </body></html>`;
 }
 
+// 【修正 R8.12.26】給与調整（差引調整・調整金など）を読み込んでから台帳を作る。
+//   従来は給与計算・給与明細の画面を先に開いていないと調整が未読込のまま計算され、
+//   明細と台帳の金額が一致しなかった。
+function _openWageLedger(year, month, store) {
+  const w = window.open('', '_blank'); // ポップアップブロック回避のため先に開く
+  if (!w) { showToast('ポップアップがブロックされました','error'); return; }
+  w.document.write('<p style="font-family:sans-serif;padding:16px">読み込み中…</p>');
+  _loadAdjForMonths([{ y: year, m: month }]).then(() => {
+    const html = buildWageLedgerHTML(year, month, getWageLedgerEmps(year, month, store));
+    w.document.open(); w.document.write(html); w.document.close();
+    w.print();
+  }).catch(() => { w.close(); showToast('給与調整の読み込みに失敗しました','error'); });
+}
+
 function printWageLedger(year, month) {
-  const emps = getWageLedgerEmps(year, month, '');
-  const w = window.open('', '_blank');
-  w.document.write(buildWageLedgerHTML(year, month, emps));
-  w.document.close();
-  w.print();
+  _openWageLedger(year, month, '');
 }
 
 function printWageLedgerFiltered(year, month) {
-  const store = document.getElementById('wageLedgerStore')?.value || '';
-  const emps = getWageLedgerEmps(year, month, store);
-  const w = window.open('', '_blank');
-  w.document.write(buildWageLedgerHTML(year, month, emps));
-  w.document.close();
-  w.print();
+  _openWageLedger(year, month, document.getElementById('wageLedgerStore')?.value || '');
 }
 
 function exportWageLedgerCSV(year, month) {
   const store = document.getElementById('wageLedgerStore')?.value || '';
+  _loadAdjForMonths([{ y: year, m: month }])
+    .then(() => _writeWageLedgerCSV(year, month, store))
+    .catch(() => showToast('給与調整の読み込みに失敗しました','error'));
+}
+function _writeWageLedgerCSV(year, month, store) {
   const emps = getWageLedgerEmps(year, month, store);
   const header = ['氏名','性別','雇用形態','店舗','出勤日数','実労働時間','時間外労働時間','深夜時間','休日時間',
     '基本給',
@@ -794,12 +804,11 @@ function _wlrInputs() {
     : employees.filter(e => String(e.id) === String(empSel));
   return { months, emps, from, to };
 }
-// 指定月の給与調整をFirebaseから読み込む（未読込の月のみ）
+// 指定月の給与調整をFirebaseから読み込む（台帳は常に最新の調整で作るため、読込済みの月も読み直す）
 function _loadAdjForMonths(months) {
   const jobs = [];
   for (const { y, m } of months) {
     const ym = `${y}-${String(m).padStart(2,'0')}`;
-    if (salaryAdj[ym] !== undefined) continue;
     jobs.push(FB.salaryAdj(ym).once('value').then(snap => { salaryAdj[ym] = snap.val() || {}; }));
   }
   return Promise.all(jobs).then(() => { if (jobs.length && typeof invalidateShortfallCache === 'function') invalidateShortfallCache(); });
