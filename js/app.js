@@ -418,7 +418,7 @@ function openLeaveModal(id) {
   </div>
   <div class="form-group">
     <label>退職日 / 休業開始日</label>
-    <input type="date" id="leave_date" value="${new Date().toISOString().slice(0,10)}">
+    <input type="date" id="leave_date" value="${new Date(Date.now() + 9*3600000).toISOString().slice(0,10)}">
   </div>
   <div class="form-group">
     <label>備考</label>

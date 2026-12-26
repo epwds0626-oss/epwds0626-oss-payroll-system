@@ -53,7 +53,7 @@ function tcmIsMiss(rec) {
 
 function renderTimecardManage(year, month) {
   const dates = tcmDates(year, month);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Date(Date.now() + 9*3600000).toISOString().slice(0,10);
 
   // 行データを先に構築
   let rows = activeEmployeesExpanded()
@@ -294,7 +294,7 @@ function tcmOpenDetail(empId, year, month) {
   const map   = tcmEmpMap(empId, year, month);
   window._tcmMaps = window._tcmMaps || {};
   window._tcmMaps[String(empId)] = map;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Date(Date.now() + 9*3600000).toISOString().slice(0,10);
   const { startDate, endDate } = getPayPeriod(year, month);
 
   let tDays = 0, tActual = 0, tOT = 0, tMid = 0, tBreak = 0, tMiss = 0, tMk = 0;
